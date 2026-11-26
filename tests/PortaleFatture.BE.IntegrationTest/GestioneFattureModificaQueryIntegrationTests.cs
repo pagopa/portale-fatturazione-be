@@ -1,4 +1,4 @@
-using MediatR;
+﻿using MediatR;
 using Microsoft.Data.SqlClient;
 using PortaleFatture.BE.Core.Auth;
 using PortaleFatture.BE.Infrastructure.Common.SEND.Fatture.Queries;
@@ -56,7 +56,9 @@ public class GestioneFattureModificaQueryIntegrationTests
         Assert.Multiple(() =>
         {
             Assert.That(list, Is.Not.Empty);
-            Assert.That(list.Contains(DateTime.Now.Year), Is.True, "La vista copre l'anno corrente.");
+            // Dalla v1.3 la finestra parte dall'ultima REL (nel seed PRIMO SALDO 2026/10) e arriva a dicembre
+            // dell'anno prossimo: l'anno corrente e' dentro finche' l'ultima REL non e' nel futuro.
+            Assert.That(list.Contains(DateTime.Now.Year + 1), Is.True, "La vista arriva a dicembre dell'anno prossimo.");
             Assert.That(list, Is.Ordered.Descending);
         });
     }
@@ -71,7 +73,7 @@ public class GestioneFattureModificaQueryIntegrationTests
         var months = await ExecuteQueryOrIgnoreMissingView(() =>
             _handler.Send(new GestioneFattureModificaMesiQuery(AdminAuth())
             {
-                Anno = DateTime.Now.Year.ToString(),
+                Anno = (DateTime.Now.Year + 1).ToString(), // l'anno prossimo e' dentro la finestra per costruzione
                 TipologiaFattura = SeedTipologia,
                 Azione = SeedAzione
             }));

@@ -1,4 +1,4 @@
-using System.Net;
+﻿using System.Net;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Data.SqlClient;
@@ -16,9 +16,11 @@ namespace PortaleFatture.BE.IntegrationTest.Http;
 /// 1. **l'obbligatorietà** è una validazione dell'endpoint (`POST …/gestione-fatture/azione`) — e non
 ///    è uniforme: alcuni campi sono verificati esplicitamente, altri no. Qui si documenta quali;
 /// 2. **la coerenza delle finestre** vive nella vista `be.vwGestioneFattureFormAnniMesi`, che i menu a
-///    tendina interrogano via `modifica/anni` e `modifica/mesi`. È pura date-math per tipologia, senza
-///    dipendenze da tabelle, e soprattutto **non espone le combinazioni non ammesse**: è lì che
-///    l'inconsistenza viene evitata a monte, impedendo di comporla nel form.
+///    tendina interrogano via `modifica/anni` e `modifica/mesi`. Dalla v1.3 di DATA (25/11/2026) le
+///    finestre partono dal mese dopo l'**ultima REL** della tipologia in `pfd.RelTestata` (non più dalla
+///    data corrente), e soprattutto la vista **non espone le combinazioni non ammesse**: è lì che
+///    l'inconsistenza viene evitata a monte, impedendo di comporla nel form. Per avere finestre note la
+///    classe inserisce le REL àncora di `FattureAzioneTestData`.
 ///
 /// ATTENZIONE La barriera è però solo nella **tendina**, non nell'endpoint dell'azione: chi chiama l'API
 /// direttamente può comporre una combinazione che il form non offrirebbe. Non è un difetto di questa
@@ -42,14 +44,21 @@ public class GestioneFattureFormAggiungiHttpTests
     private const int Mese = 6;
 
     private ApiTestFactory _factory = null!;
+    private FattureAzioneTestData.Finestre _f = null!;
 
     [OneTimeSetUp]
-    public void OneTimeSetup() => _factory = new ApiTestFactory();
+    public void OneTimeSetup()
+    {
+        TestDb.SkipIfUnavailable(LocalTestDb.ConnectionString);
+        _f = FattureAzioneTestData.InserisciAncore(LocalTestDb.ConnectionString);
+        _factory = new ApiTestFactory();
+    }
 
     [OneTimeTearDown]
     public void OneTimeTearDown()
     {
         Pulisci();
+        try { FattureAzioneTestData.PulisciAncore(LocalTestDb.ConnectionString); } catch (SqlException) { /* container spento */ }
         _factory?.Dispose();
     }
 
@@ -153,19 +162,25 @@ public class GestioneFattureFormAggiungiHttpTests
     [Test]
     public async Task Form_LaFinestraDeiMesi_ShouldDipendereDallaTipologia()
     {
-        // Le finestre partono da mesi diversi a seconda della tipologia (anticipo -2, come in PROD,
-        // acconto -1, primo saldo -2, secondo saldo -3) e arrivano tutte a dicembre dell'anno prossimo.
-        // Sull'anno corrente questo si vede come un numero di mesi diverso.
-        var anno = DateTime.Now.Year;
-        var anticipo = await Periodi(RottaMesi, "ELIMINA", "ANTICIPO", anno);
-        var secondoSaldo = await Periodi(RottaMesi, "POSTICIPA", "SECONDO SALDO", anno);
+        // Tutte le finestre partono dallo stesso mese (le àncore danno a ogni tipologia la stessa ultima REL),
+        // ma non finiscono insieme: PRIMO e SECONDO SALDO arrivano a dicembre dell'anno prossimo, VAR.
+        // SEMESTRALE dura 12 mesi. Il confronto si fa sull'anno in cui le due fini si distinguono.
+        var fineVar = _f.FineDodiciMesi;
+        var fineSaldo = _f.FineAnnoProssimo;
+        Assume.That(fineVar, Is.Not.EqualTo(fineSaldo), "Le due fini coincidono: il confronto non distinguerebbe le finestre.");
 
-        Assert.That(anticipo, Is.Not.Null);
-        Assert.That(secondoSaldo, Is.Not.Null);
-        Assert.That(secondoSaldo!.Count, Is.GreaterThan(anticipo!.Count),
-            "Il secondo saldo guarda piu' indietro dell'anticipo (-3 mesi contro -2), quindi sull'anno "
-            + "corrente offre piu' mesi. Se le due finestre coincidessero, la differenziazione per "
-            + "tipologia sarebbe andata persa.");
+        var anno = Math.Max(fineVar.Year, fineSaldo.Year);
+        var saldo = await Periodi(RottaMesi, "POSTICIPA", "PRIMO SALDO", anno);
+        var varSemestrale = await Periodi(RottaMesi, "POSTICIPA", "VAR. SEMESTRALE", anno);
+
+        static int? Ultimo(List<string>? mesi) => mesi is null ? null : mesi.Select(int.Parse).Max();
+        int? Atteso(DateTime fine) => fine.Year == anno ? fine.Month : null;
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(Ultimo(saldo), Is.EqualTo(Atteso(fineSaldo)), $"PRIMO SALDO: fino a {fineSaldo:MM/yyyy}.");
+            Assert.That(Ultimo(varSemestrale), Is.EqualTo(Atteso(fineVar)), $"VAR. SEMESTRALE: 12 mesi, fino a {fineVar:MM/yyyy}.");
+        });
     }
 
     // =============================================================================================
@@ -173,65 +188,61 @@ public class GestioneFattureFormAggiungiHttpTests
     // vincoli temporali della fatturazione, con vincoli differenti per azione e tipologia"*.
     //
     // TD-14 verifica che le finestre **esistano e differiscano**; qui si fissa la **regola** che le
-    // genera, perché è quella a incarnare il vincolo di business:
+    // genera (vista v1.3 di DATA, 25/11/2026):
     //
-    //     da  (mese corrente − offset della tipologia)   a   dicembre dell'anno PROSSIMO
+    //     da  (ultima REL della tipologia di riferimento + 1 mese)
+    //     a   dicembre dell'anno PROSSIMO   per ANTICIPO, ACCONTO, PRIMO e SECONDO SALDO
+    //     a   12 mesi dopo                  per VAR. SEMESTRALE e SEM. SOSPESI
     //
-    // con offset 1 per ACCONTO / VAR. SEMESTRALE / SEM. SOSPESI, 2 per ANTICIPO e PRIMO SALDO (ANTICIPO allineato a PROD il 24/11/2026, PF-1003; prima era 0),
-    // 3 per SECONDO SALDO — cioè tanto più indietro quanto più tardi arriva il documento nel ciclo.
-    //
-    // Le attese sono **calcolate** da DateTime.Now come fa la vista, non scritte a mano: una lista di
-    // mesi hardcoded sarebbe verde oggi e rossa il mese prossimo, e verrebbe "aggiustata" ogni volta
-    // invece di segnalare qualcosa.
+    // ANTICIPO e ACCONTO non hanno REL proprie: seguono il PRIMO SALDO. Fino alla v1.1 la finestra si
+    // calcolava dalla data corrente con un offset per tipologia; ora una fattura diventa gestibile solo
+    // dopo la REL del suo periodo. Le attese sono **calcolate** dalle àncore, non scritte a mano.
     // =============================================================================================
 
-    [TestCase("ELIMINA", "ANTICIPO", 2, TestName = "Form_IlPrimoMeseOfferto_ShouldDipendereDallaTipologia(PrimoMeseOfferto: ANTICIPO, -2)")]
-    [TestCase("ELIMINA", "ACCONTO", 1, TestName = "Form_IlPrimoMeseOfferto_ShouldDipendereDallaTipologia(PrimoMeseOfferto: ACCONTO, -1)")]
-    [TestCase("POSTICIPA", "PRIMO SALDO", 2, TestName = "Form_IlPrimoMeseOfferto_ShouldDipendereDallaTipologia(PrimoMeseOfferto: PRIMO SALDO, -2)")]
-    [TestCase("POSTICIPA", "SECONDO SALDO", 3, TestName = "Form_IlPrimoMeseOfferto_ShouldDipendereDallaTipologia(PrimoMeseOfferto: SECONDO SALDO, -3)")]
-    [TestCase("POSTICIPA", "VAR. SEMESTRALE", 1, TestName = "Form_IlPrimoMeseOfferto_ShouldDipendereDallaTipologia(PrimoMeseOfferto: VAR. SEMESTRALE, -1)")]
-    [TestCase("POSTICIPA", "SEM. SOSPESI", 1, TestName = "Form_IlPrimoMeseOfferto_ShouldDipendereDallaTipologia(PrimoMeseOfferto: SEM. SOSPESI, -1)")]
-    public async Task Form_IlPrimoMeseOfferto_ShouldDipendereDallaTipologia(string azione, string tipologia, int offset)
+    [TestCase("ELIMINA", "ANTICIPO", TestName = "Form_IlPrimoMeseOfferto_ShouldEssereIlMeseDopoLUltimaRel(ANTICIPO)")]
+    [TestCase("ELIMINA", "ACCONTO", TestName = "Form_IlPrimoMeseOfferto_ShouldEssereIlMeseDopoLUltimaRel(ACCONTO)")]
+    [TestCase("POSTICIPA", "PRIMO SALDO", TestName = "Form_IlPrimoMeseOfferto_ShouldEssereIlMeseDopoLUltimaRel(PRIMO SALDO)")]
+    [TestCase("POSTICIPA", "SECONDO SALDO", TestName = "Form_IlPrimoMeseOfferto_ShouldEssereIlMeseDopoLUltimaRel(SECONDO SALDO)")]
+    [TestCase("POSTICIPA", "VAR. SEMESTRALE", TestName = "Form_IlPrimoMeseOfferto_ShouldEssereIlMeseDopoLUltimaRel(VAR. SEMESTRALE)")]
+    [TestCase("POSTICIPA", "SEM. SOSPESI", TestName = "Form_IlPrimoMeseOfferto_ShouldEssereIlMeseDopoLUltimaRel(SEM. SOSPESI)")]
+    public async Task Form_IlPrimoMeseOfferto_ShouldEssereIlMeseDopoLUltimaRel(string azione, string tipologia)
     {
-        var oggi = DateTime.Now;
-        var mesi = await Periodi(RottaMesi, azione, tipologia, oggi.Year);
+        var anni = await Periodi(RottaAnni, azione, tipologia);
+        Assert.That(anni, Is.Not.Null, $"{azione} su {tipologia} deve essere una combinazione ammessa.");
+        Assert.That(anni!.Select(int.Parse).Min(), Is.EqualTo(_f.Inizio.Year), "Il primo anno e' quello della prima finestra.");
 
-        Assert.That(mesi, Is.Not.Null, $"{azione} su {tipologia} deve essere una combinazione ammessa.");
-
-        // Se il mese corrente meno l'offset cade nell'anno precedente, sull'anno in corso la finestra
-        // parte comunque da gennaio.
-        var atteso = Math.Max(1, oggi.Month - offset);
-        Assert.That(mesi!.Select(int.Parse).Min(), Is.EqualTo(atteso),
-            $"La finestra di {tipologia} deve partire da {atteso} (mese corrente {oggi.Month} meno "
-            + $"{offset}). Un valore diverso significa che l'offset della tipologia e' cambiato.");
+        var mesi = await Periodi(RottaMesi, azione, tipologia, _f.Inizio.Year);
+        Assert.That(mesi!.Select(int.Parse).Min(), Is.EqualTo(_f.Inizio.Month),
+            $"La finestra di {tipologia} deve partire da {_f.Inizio:MM/yyyy}, il mese dopo l'ultima REL.");
     }
 
     [Test]
-    public async Task Form_GliAnniOfferti_ShouldEssereQuelloCorrenteEIlProssimo()
+    public async Task Form_GliAnniOfferti_ShouldAndareDallaPrimaFinestraAllAnnoProssimo()
     {
-        var oggi = DateTime.Now.Year;
         var anni = await Periodi(RottaAnni, "POSTICIPA", "PRIMO SALDO");
+        var attesi = Enumerable.Range(_f.Inizio.Year, _f.FineAnnoProssimo.Year - _f.Inizio.Year + 1);
 
         Assert.That(anni, Is.Not.Null);
-        Assert.That(anni!.Select(int.Parse), Is.EquivalentTo(new[] { oggi, oggi + 1 }),
-            "Il vincolo temporale arriva a dicembre dell'anno prossimo: ne' oltre, ne' indietro.");
+        Assert.That(anni!.Select(int.Parse), Is.EquivalentTo(attesi),
+            "Il vincolo temporale arriva a dicembre dell'anno prossimo: ne' oltre, ne' prima della REL.");
     }
 
     [Test]
-    public async Task Form_PerLAnnoProssimo_ShouldOffrireTuttiIMesi()
+    public async Task Form_PerLAnnoDellaFine_ShouldOffrireIMesiFinoADicembre()
     {
-        var mesi = await Periodi(RottaMesi, "POSTICIPA", "PRIMO SALDO", DateTime.Now.Year + 1);
+        var anno = _f.FineAnnoProssimo.Year;
+        var mesi = await Periodi(RottaMesi, "POSTICIPA", "PRIMO SALDO", anno);
+        var primo = _f.Inizio.Year == anno ? _f.Inizio.Month : 1;
 
         Assert.That(mesi, Is.Not.Null);
-        Assert.That(mesi!.Select(int.Parse), Is.EquivalentTo(Enumerable.Range(1, 12)),
-            "L'anno prossimo e' interamente dentro la finestra: e' cosi' che si prenotano le fatture "
-            + "future (v. TD-03 e TD-10).");
+        Assert.That(mesi!.Select(int.Parse), Is.EquivalentTo(Enumerable.Range(primo, 12 - primo + 1)),
+            "Fino a dicembre dell'anno prossimo: e' cosi' che si prenotano le fatture future (v. TD-03 e TD-10).");
     }
 
     [Test]
     public async Task Form_OltreLAnnoProssimo_ShouldNonOffrireNulla()
     {
-        var mesi = await Periodi(RottaMesi, "POSTICIPA", "PRIMO SALDO", DateTime.Now.Year + 2);
+        var mesi = await Periodi(RottaMesi, "POSTICIPA", "PRIMO SALDO", _f.FineAnnoProssimo.Year + 1);
 
         Assert.That(mesi, Is.Null,
             "Il limite superiore e' dicembre dell'anno prossimo: piu' in la' non si prenota. Se un "

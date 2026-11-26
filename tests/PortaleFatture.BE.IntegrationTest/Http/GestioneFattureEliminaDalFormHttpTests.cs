@@ -1,4 +1,4 @@
-using System.Net;
+﻿using System.Net;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Data.SqlClient;
@@ -142,9 +142,10 @@ public class GestioneFattureEliminaDalFormHttpTests
     [Test]
     public async Task FormAggiungi_ShouldOffrireIlPeriodoFuturoPerElimina()
     {
-        // Come per la posticipa, i menu del form sono pura date-math: per ELIMINA/ANTICIPO la finestra
-        // parte dal mese corrente e arriva a dicembre dell'anno prossimo. Senza questo controllo si
-        // automatizzerebbe una strada che dall'interfaccia non si puo' percorrere.
+        // I menu del form leggono be.vwGestioneFattureFormAnniMesi (v1.3): per ELIMINA/ANTICIPO la finestra
+        // parte dal mese dopo l'ultima REL PRIMO SALDO del seed (2026/10) e arriva a dicembre dell'anno
+        // prossimo. Senza questo controllo si automatizzerebbe una strada che dall'interfaccia non si puo'
+        // percorrere.
         var client = _factory.CreateClientAs(Ruolo.ADMIN);
         var body = $$"""{ "azione": "ELIMINA", "tipologiaFattura": "{{Tipologia}}", "anno": "{{Anno}}" }""";
         var resp = await client.PostAsync(_factory.WithNonce(RottaMesi),
@@ -160,7 +161,7 @@ public class GestioneFattureEliminaDalFormHttpTests
 
         Assert.That(mesi, Does.Contain(Mese),
             $"Il form non offre {Mese}/{Anno} per ELIMINA su {Tipologia}: se questo test diventa rosso "
-            + "col passare del tempo, e' la finestra date-math ad essere scivolata, non un difetto.");
+            + "dopo un cambio del seed, e' l'ultima REL PRIMO SALDO ad essersi spostata oltre il periodo, non un difetto.");
     }
 
     [Test]

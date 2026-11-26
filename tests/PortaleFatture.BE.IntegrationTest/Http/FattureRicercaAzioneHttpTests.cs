@@ -13,7 +13,7 @@ namespace PortaleFatture.BE.IntegrationTest.Http;
 /// verificano la query; qui si verifica che il valore arrivi davvero nel JSON, con quel nome e quel
 /// formato, attraverso routing, autorizzazione, binding e serializzazione.
 ///
-/// Dati: <see cref="FattureAzioneTestData"/> (date relative al mese corrente del DB). La gemella con i
+/// Dati: <see cref="FattureAzioneTestData"/> (finestre ancorate alle REL, offset dal primo mese). La gemella con i
 /// feature flag spenti è in <c>FlagSpentiHttpTests.cs</c>.
 /// </summary>
 [Category("Fatture")]
@@ -22,14 +22,13 @@ public class FattureRicercaAzioneHttpTests
 {
     private const string Rotta = "/api/fatture";
     private ApiTestFactory _factory = null!;
-    private DateTime _oggi;
+    private Finestre _f = null!;
 
     [OneTimeSetUp]
     public void OneTimeSetUp()
     {
         TestDb.SkipIfUnavailable(LocalTestDb.ConnectionString);
-        _oggi = OggiDb(LocalTestDb.ConnectionString);
-        Inserisci(LocalTestDb.ConnectionString, _oggi);
+        _f = Inserisci(LocalTestDb.ConnectionString);
         _factory = new ApiTestFactory();
     }
 
@@ -50,9 +49,9 @@ public class FattureRicercaAzioneHttpTests
 
     private Task<(HttpStatusCode Status, string Corpo)> PostPeriodo(int offset, string ruolo = Ruolo.ADMIN, object? extra = null)
     {
-        var d = new DateTime(_oggi.Year, _oggi.Month, 1).AddMonths(-offset);
+        var (anno, mese) = _f.Mese(offset);
         return extra is null
-            ? Post(new { cancellata = false, anno = d.Year, mese = d.Month }, ruolo)
+            ? Post(new { cancellata = false, anno, mese }, ruolo)
             : Post(extra, ruolo);
     }
 
@@ -98,9 +97,9 @@ public class FattureRicercaAzioneHttpTests
     }
 
     [Test]
-    public async Task MeseCorrente_ShouldEsporreAzionePerTipologia()
+    public async Task MeseRiferimento_ShouldEsporreAzionePerTipologia()
     {
-        var (status, corpo) = await PostPeriodo(0);
+        var (status, corpo) = await PostPeriodo(Riferimento);
         Assert.That(status, Is.EqualTo(HttpStatusCode.OK), corpo);
         var azioni = Azioni(corpo);
 
@@ -118,11 +117,11 @@ public class FattureRicercaAzioneHttpTests
     [Test]
     public async Task SenzaAzione_ShouldArrivareComeNullEsplicito_NonComeCampoAssente()
     {
-        // Mese -1: 7823 eliminata (Stato 3) -> nessuna azione. 7821 ripristinata e 7822 cancellata conservano
+        // Mese dopo il riferimento: 7823 eliminata (Stato 3) -> nessuna azione. 7821 ripristinata e 7822 cancellata conservano
         // l'azione della vista; 7811 e 7813, gia' inviate, dal 25/11/2026 hanno l'azione anche loro.
         // Il campo deve esserci comunque (INCLUDE_NULL_VALUES + serializzazione senza WhenWritingNull):
         // il frontend legge "azione": null come "nessun pulsante".
-        var (status, corpo) = await PostPeriodo(1);
+        var (status, corpo) = await PostPeriodo(Riferimento + 1);
         Assert.That(status, Is.EqualTo(HttpStatusCode.OK), corpo);
         var azioni = Azioni(corpo);
 
@@ -142,8 +141,8 @@ public class FattureRicercaAzioneHttpTests
     [Test]
     public async Task Stato_ShouldArrivareNelJson_ComeNumeroONullEsplicito()
     {
-        // fattura.stato = cfg.GestioneFatture.Stato. Mese -1: 7821 = 1, 7822 = 2, 7823 = 3, le altre null.
-        var (status, corpo) = await PostPeriodo(1);
+        // fattura.stato = cfg.GestioneFatture.Stato. Mese dopo il riferimento: 7821 = 1, 7822 = 2, 7823 = 3, le altre null.
+        var (status, corpo) = await PostPeriodo(Riferimento + 1);
         Assert.That(status, Is.EqualTo(HttpStatusCode.OK), corpo);
         var stati = Campo(corpo, "stato");
 
@@ -160,7 +159,7 @@ public class FattureRicercaAzioneHttpTests
     [Test]
     public async Task EccezioneInps_ShouldArrivareNelJson()
     {
-        var (status, corpo) = await PostPeriodo(0);
+        var (status, corpo) = await PostPeriodo(Riferimento);
         Assert.That(status, Is.EqualTo(HttpStatusCode.OK), corpo);
         var azioni = Azioni(corpo);
 
@@ -175,8 +174,8 @@ public class FattureRicercaAzioneHttpTests
     [Test]
     public async Task FuoriFinestra_ShouldArrivareNull()
     {
-        var (_, corpo) = await PostPeriodo(4);
-        Assert.That(Azioni(corpo)[7835], Is.EqualTo((true, (string?)null)), "SECONDO SALDO a -4: fuori finestra.");
+        var (_, corpo) = await PostPeriodo(-1);
+        Assert.That(Azioni(corpo)[7835], Is.EqualTo((true, (string?)null)), "SECONDO SALDO nel mese dell'ultima REL: fuori finestra.");
     }
 
     [Test]
@@ -184,8 +183,8 @@ public class FattureRicercaAzioneHttpTests
     {
         // OPERATOR e' in sola lettura: la rotta e' aperta a entrambi i ruoli e il campo non cambia per ruolo.
         // Se il prodotto decidesse di nascondere le azioni all'OPERATOR, questo test va aggiornato.
-        var admin = Azioni((await PostPeriodo(0, Ruolo.ADMIN)).Corpo);
-        var operatore = Azioni((await PostPeriodo(0, Ruolo.OPERATOR)).Corpo);
+        var admin = Azioni((await PostPeriodo(Riferimento, Ruolo.ADMIN)).Corpo);
+        var operatore = Azioni((await PostPeriodo(Riferimento, Ruolo.OPERATOR)).Corpo);
 
         Assert.That(operatore.Where(k => k.Key is >= 7801 and <= 7899),
             Is.EquivalentTo(admin.Where(k => k.Key is >= 7801 and <= 7899)));
@@ -194,8 +193,8 @@ public class FattureRicercaAzioneHttpTests
     [Test]
     public async Task NonFatturate_ShouldNonEsporreAzioni()
     {
-        var d = new DateTime(_oggi.Year, _oggi.Month, 1).AddMonths(-1);
-        var (status, corpo) = await Post(new { cancellata = true, anno = d.Year, mese = d.Month });
+        var (anno, mese) = _f.Mese(Riferimento + 1);
+        var (status, corpo) = await Post(new { cancellata = true, anno, mese });
         Assert.That(status, Is.EqualTo(HttpStatusCode.OK), corpo);
 
         var azioni = Azioni(corpo);
@@ -210,7 +209,8 @@ public class FattureRicercaAzioneHttpTests
         // L'Excel non esporta l'azione (TitoloFatturaDto -> Map() non la mappa): qui si verifica solo che il
         // file arrivi e sia un xlsx (zip, primi byte "PK").
         var client = _factory.CreateClientAs(Ruolo.ADMIN);
-        var body = JsonSerializer.Serialize(new { cancellata = false, anno = _oggi.Year, mese = _oggi.Month });
+        var (anno, mese) = _f.MeseRiferimento;
+        var body = JsonSerializer.Serialize(new { cancellata = false, anno, mese });
         var resp = await client.PostAsync(_factory.WithNonce("/api/fatture/download"),
             new StringContent(body, Encoding.UTF8, "application/json"));
 
@@ -224,9 +224,9 @@ public class FattureRicercaAzioneHttpTests
     public async Task MeseComeStringa_ShouldDareLaStessaAzione()
     {
         // Il frontend manda il mese come stringa: il binding non deve cambiare il risultato.
-        var d = new DateTime(_oggi.Year, _oggi.Month, 1);
-        var numero = Azioni((await Post(new { cancellata = false, anno = d.Year, mese = d.Month })).Corpo);
-        var stringa = Azioni((await Post(new { cancellata = false, anno = d.Year, mese = d.Month.ToString() })).Corpo);
+        var (anno, mese) = _f.MeseRiferimento;
+        var numero = Azioni((await Post(new { cancellata = false, anno, mese })).Corpo);
+        var stringa = Azioni((await Post(new { cancellata = false, anno, mese = mese.ToString() })).Corpo);
 
         Assert.That(stringa[7801], Is.EqualTo(numero[7801]));
     }

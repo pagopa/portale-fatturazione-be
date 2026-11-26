@@ -19,15 +19,14 @@ namespace PortaleFatture.BE.IntegrationTest;
 public class FattureRicercaAzioneAdversarialIntegrationTests
 {
     private IMediator _handler = null!;
-    private DateTime _oggi;
+    private Finestre _f = null!;
 
     [OneTimeSetUp]
     public void OneTimeSetUp()
     {
         SqlMapper.AddTypeHandler(typeof(FattureListaDto), new JsonTypeHandler());
         TestDb.SkipIfUnavailable(LocalTestDb.ConnectionString);
-        _oggi = OggiDb(LocalTestDb.ConnectionString);
-        Inserisci(LocalTestDb.ConnectionString, _oggi);
+        _f = Inserisci(LocalTestDb.ConnectionString);
         _handler = ServiceProvider.GetRequiredService<IMediator>(LocalTestDb.ConnectionString);
     }
 
@@ -47,7 +46,7 @@ public class FattureRicercaAzioneAdversarialIntegrationTests
         return (res ?? new FattureListaDto()).Select(x => x.fattura!).ToList();
     }
 
-    private Task<List<TitoloFatturaDto>> MeseCorrente(string[]? tipologia = null) => Query(_oggi.Year, _oggi.Month, tipologia);
+    private Task<List<TitoloFatturaDto>> MeseRiferimento(string[]? tipologia = null) => Query(_f.MeseRiferimento.Anno, _f.MeseRiferimento.Mese, tipologia);
 
     private static async Task Esegui(string sql, object param)
     {
@@ -60,7 +59,7 @@ public class FattureRicercaAzioneAdversarialIntegrationTests
     [Test]
     public async Task DueFattureStessoPeriodo_ShouldComparireUnaVoltaCiascuna_ConLaStessaAzione()
     {
-        var righe = (await MeseCorrente()).Where(x => x.IdFattura is 7804 or 7807).ToList();
+        var righe = (await MeseRiferimento()).Where(x => x.IdFattura is 7804 or 7807).ToList();
 
         Assert.Multiple(() =>
         {
@@ -71,10 +70,10 @@ public class FattureRicercaAzioneAdversarialIntegrationTests
     }
 
     [Test]
-    public async Task MeseCorrente_ShouldRestituireOgniFatturaDiTestUnaSolaVolta()
+    public async Task MeseRiferimento_ShouldRestituireOgniFatturaDiTestUnaSolaVolta()
     {
-        var ids = (await MeseCorrente()).Select(x => x.IdFattura).Where(id => id is >= 7801 and <= 7899).ToList();
-        var attesi = Casi(_oggi).Where(c => c.OffsetMesi == 0 && c.StatoGestione != 0).Select(c => c.Id);
+        var ids = (await MeseRiferimento()).Select(x => x.IdFattura).Where(id => id is >= 7801 and <= 7899).ToList();
+        var attesi = Casi().Where(c => Periodo(_f, c) == _f.MeseRiferimento && c.StatoGestione != 0).Select(c => c.Id);
 
         Assert.That(ids, Is.EquivalentTo(attesi), "Nessuna fattura mancante e nessun doppione.");
     }
@@ -86,7 +85,7 @@ public class FattureRicercaAzioneAdversarialIntegrationTests
         + "concordare prima di cambiarlo: tocca anche l'esclusione delle posticipate.")]
     public async Task DueRigheGestioneStessoPeriodo_ShouldNonDuplicareLaFattura()
     {
-        var (anno, mese) = Periodo(_oggi, Casi(_oggi).Single(c => c.Id == 7822));
+        var (anno, mese) = Periodo(_f, Casi().Single(c => c.Id == 7822));
         await Esegui("""
             INSERT INTO cfg.GestioneFatture (FkIdEnte, FkTipologiaFattura, Anno, Mese, IdUtenteInserimento, Stato, Azione)
             VALUES (@ente, 'ACCONTO', @anno, @mese, @marcatore, 1, 'RIPRISTINATA')
@@ -106,24 +105,24 @@ public class FattureRicercaAzioneAdversarialIntegrationTests
         await Esegui("""
             INSERT INTO cfg.GestioneFatture (FkIdEnte, FkTipologiaFattura, Anno, Mese, IdUtenteInserimento, Stato, Azione)
             VALUES (@ente, 'SECONDO SALDO', @anno, @mese, @marcatore, 3, 'ELIMINATA')
-            """, new { ente = Ente3, anno = _oggi.Year, mese = _oggi.Month, marcatore = Marcatore });
+            """, new { ente = Ente3, anno = _f.MeseRiferimento.Anno, mese = _f.MeseRiferimento.Mese, marcatore = Marcatore });
         try
         {
-            var f = (await MeseCorrente()).Single(x => x.IdFattura == 7804);
+            var f = (await MeseRiferimento()).Single(x => x.IdFattura == 7804);
             Assert.That(f.Azione, Is.EqualTo(Posticipa));
         }
         finally
         {
             await Esegui("DELETE FROM cfg.GestioneFatture WHERE FkIdEnte = @ente AND FkTipologiaFattura = 'SECONDO SALDO' AND Anno = @anno AND Mese = @mese AND IdUtenteInserimento = @marcatore",
-                new { ente = Ente3, anno = _oggi.Year, mese = _oggi.Month, marcatore = Marcatore });
+                new { ente = Ente3, anno = _f.MeseRiferimento.Anno, mese = _f.MeseRiferimento.Mese, marcatore = Marcatore });
         }
     }
 
     [Test]
     public async Task StatoGestioneSullaStessaFatturaDiAltroMese_ShouldNonTogliereLAzione()
     {
-        // 7823 (SEM. SOSPESI ente 1, mese -1) e' eliminata; 7806 (stesso ente e tipologia, mese corrente) no.
-        var f = (await MeseCorrente()).Single(x => x.IdFattura == 7806);
+        // 7823 (SEM. SOSPESI ente 1, un mese dopo il riferimento) e' eliminata; 7806 (stesso ente e tipologia, mese di riferimento) no.
+        var f = (await MeseRiferimento()).Single(x => x.IdFattura == 7806);
         Assert.That(f.Azione, Is.EqualTo(Posticipa));
     }
 
@@ -135,16 +134,16 @@ public class FattureRicercaAzioneAdversarialIntegrationTests
         await Esegui("""
             INSERT INTO cfg.GestioneFatture (FkIdEnte, FkTipologiaFattura, Anno, Mese, IdUtenteInserimento, Stato, Azione)
             VALUES (UPPER(@ente), 'VAR. SEMESTRALE', @anno, @mese, @marcatore, 3, 'ELIMINATA')
-            """, new { ente = Ente1, anno = _oggi.Year, mese = _oggi.Month, marcatore = Marcatore });
+            """, new { ente = Ente1, anno = _f.MeseRiferimento.Anno, mese = _f.MeseRiferimento.Mese, marcatore = Marcatore });
         try
         {
-            var f = (await MeseCorrente()).Single(x => x.IdFattura == 7805);
+            var f = (await MeseRiferimento()).Single(x => x.IdFattura == 7805);
             Assert.That(f.Azione, Is.Null);
         }
         finally
         {
             await Esegui("DELETE FROM cfg.GestioneFatture WHERE FkTipologiaFattura = 'VAR. SEMESTRALE' AND Anno = @anno AND Mese = @mese AND IdUtenteInserimento = @marcatore",
-                new { anno = _oggi.Year, mese = _oggi.Month, marcatore = Marcatore });
+                new { anno = _f.MeseRiferimento.Anno, mese = _f.MeseRiferimento.Mese, marcatore = Marcatore });
         }
     }
 
@@ -158,7 +157,7 @@ public class FattureRicercaAzioneAdversarialIntegrationTests
         await Esegui("UPDATE pfd.FattureTestata SET FkIdEnte = UPPER(FkIdEnte) WHERE IdFattura = 7851", new { });
         try
         {
-            var f = (await MeseCorrente()).Single(x => x.IdFattura == 7851);
+            var f = (await MeseRiferimento()).Single(x => x.IdFattura == 7851);
             Assert.That(f.Azione, Is.EqualTo(Elimina));
         }
         finally
@@ -173,7 +172,7 @@ public class FattureRicercaAzioneAdversarialIntegrationTests
         await Esegui("UPDATE pfd.FattureTestata SET FkTipologiaFattura = 'primo saldo' WHERE IdFattura = 7851", new { });
         try
         {
-            var f = (await MeseCorrente()).Single(x => x.IdFattura == 7851);
+            var f = (await MeseRiferimento()).Single(x => x.IdFattura == 7851);
             Assert.That(f.Azione, Is.EqualTo(Elimina));
         }
         finally
@@ -185,14 +184,14 @@ public class FattureRicercaAzioneAdversarialIntegrationTests
     [Test]
     public async Task EccezioneInps_StatoGestioneDiUnAltroEnte_ShouldNonTogliereLaEccezione()
     {
-        // Eliminata (Stato 3) sul PRIMO SALDO del mese corrente, ma dell'ente 1: tocca 7803, non 7851 (INPS).
+        // Eliminata (Stato 3) sul PRIMO SALDO del mese di riferimento, ma dell'ente 1: tocca 7803, non 7851 (INPS).
         await Esegui("""
             INSERT INTO cfg.GestioneFatture (FkIdEnte, FkTipologiaFattura, Anno, Mese, IdUtenteInserimento, Stato, Azione)
             VALUES (@ente, 'PRIMO SALDO', @anno, @mese, @marcatore, 3, 'ELIMINATA')
-            """, new { ente = Ente1, anno = _oggi.Year, mese = _oggi.Month, marcatore = Marcatore });
+            """, new { ente = Ente1, anno = _f.MeseRiferimento.Anno, mese = _f.MeseRiferimento.Mese, marcatore = Marcatore });
         try
         {
-            var righe = (await MeseCorrente()).ToDictionary(x => x.IdFattura);
+            var righe = (await MeseRiferimento()).ToDictionary(x => x.IdFattura);
             Assert.Multiple(() =>
             {
                 Assert.That(righe[7851].Azione, Is.EqualTo(Elimina), "INPS: la riga e' di un altro ente.");
@@ -204,7 +203,7 @@ public class FattureRicercaAzioneAdversarialIntegrationTests
         finally
         {
             await Esegui("DELETE FROM cfg.GestioneFatture WHERE FkIdEnte = @ente AND FkTipologiaFattura = 'PRIMO SALDO' AND Anno = @anno AND Mese = @mese AND IdUtenteInserimento = @marcatore",
-                new { ente = Ente1, anno = _oggi.Year, mese = _oggi.Month, marcatore = Marcatore });
+                new { ente = Ente1, anno = _f.MeseRiferimento.Anno, mese = _f.MeseRiferimento.Mese, marcatore = Marcatore });
         }
     }
 
@@ -214,9 +213,9 @@ public class FattureRicercaAzioneAdversarialIntegrationTests
     public async Task Stato_ShouldEssereNullSoloSeLaFatturaNonEInGestione()
     {
         // Su tutti i periodi di test: stato valorizzato se e solo se il caso ha una riga in cfg.GestioneFatture.
-        var attesi = Casi(_oggi).Where(c => c.StatoGestione != 0).ToDictionary(c => c.Id, c => c.StatoGestione);
+        var attesi = Casi().Where(c => c.StatoGestione != 0).ToDictionary(c => c.Id, c => c.StatoGestione);
         var visti = new Dictionary<long, int?>();
-        foreach (var (anno, mese) in Casi(_oggi).Select(c => Periodo(_oggi, c)).Distinct())
+        foreach (var (anno, mese) in Casi().Select(c => Periodo(_f, c)).Distinct())
             foreach (var f in (await Query(anno, mese)).Where(x => attesi.ContainsKey(x.IdFattura)))
                 visti[f.IdFattura] = f.Stato;
 
@@ -230,7 +229,7 @@ public class FattureRicercaAzioneAdversarialIntegrationTests
     {
         // La vista scrive la tipologia in Title Case ('Secondo Saldo') e la join funziona per la collation
         // case-insensitive; il valore dell'azione invece deve arrivare esattamente come lo legge il frontend.
-        var periodi = Casi(_oggi).Select(c => Periodo(_oggi, c)).Distinct();
+        var periodi = Casi().Select(c => Periodo(_f, c)).Distinct();
         var valori = new List<string?>();
         foreach (var (anno, mese) in periodi)
             valori.AddRange((await Query(anno, mese)).Select(x => x.Azione));
@@ -246,7 +245,7 @@ public class FattureRicercaAzioneAdversarialIntegrationTests
         await Esegui("UPDATE pfd.FattureTestata SET FkTipologiaFattura = 'secondo saldo' WHERE IdFattura = 7807", new { });
         try
         {
-            var f = (await MeseCorrente()).Single(x => x.IdFattura == 7807);
+            var f = (await MeseRiferimento()).Single(x => x.IdFattura == 7807);
             Assert.That(f.Azione, Is.EqualTo(Posticipa));
         }
         finally
@@ -260,8 +259,8 @@ public class FattureRicercaAzioneAdversarialIntegrationTests
     [Test]
     public async Task FiltroTipologia_ShouldNonCambiareLAzione()
     {
-        var tutte = (await MeseCorrente()).Where(x => x.IdFattura is >= 7801 and <= 7899).ToDictionary(x => x.IdFattura, x => x.Azione);
-        var filtrate = (await MeseCorrente(["ANTICIPO", "SECONDO SALDO"])).Where(x => x.IdFattura is >= 7801 and <= 7899).ToList();
+        var tutte = (await MeseRiferimento()).Where(x => x.IdFattura is >= 7801 and <= 7899).ToDictionary(x => x.IdFattura, x => x.Azione);
+        var filtrate = (await MeseRiferimento(["ANTICIPO", "SECONDO SALDO"])).Where(x => x.IdFattura is >= 7801 and <= 7899).ToList();
 
         Assert.That(filtrate, Is.Not.Empty);
         Assert.That(filtrate.All(x => tutte[x.IdFattura] == x.Azione), Is.True,
@@ -270,7 +269,7 @@ public class FattureRicercaAzioneAdversarialIntegrationTests
 
     [Test]
     public async Task TipologiaInesistente_ShouldRestituireVuotoSenzaErrori()
-        => Assert.That(await MeseCorrente(["__NESSUNA__"]), Is.Empty);
+        => Assert.That(await MeseRiferimento(["__NESSUNA__"]), Is.Empty);
 
     [TestCase(1999, 13)]
     [TestCase(2026, 0)]

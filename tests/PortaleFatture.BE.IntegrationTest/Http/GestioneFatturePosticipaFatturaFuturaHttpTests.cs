@@ -1,4 +1,4 @@
-using System.Net;
+﻿using System.Net;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Data.SqlClient;
@@ -23,10 +23,11 @@ namespace PortaleFatture.BE.IntegrationTest.Http;
 /// prima che la fattura esista è quindi legittimo — quando il processo DATA la calcolerà, la troverà
 /// già marcata da escludere.
 ///
-/// **Il form permette davvero di arrivarci** (verificato, non dedotto): gli anni/mesi di
-/// `be.vwGestioneFattureFormAnniMesi` sono **pura date-math**, senza alcuna dipendenza da tabelle —
-/// per `PRIMO SALDO` la finestra va da *mese corrente − 2* fino a **dicembre dell'anno prossimo**.
-/// Un periodo futuro è quindi offerto dai menu a tendina per costruzione, non per caso.
+/// **Il form permette davvero di arrivarci** (verificato, non dedotto): dalla v1.3 di DATA (25/11/2026)
+/// gli anni/mesi di `be.vwGestioneFattureFormAnniMesi` partono dal mese dopo l'**ultima REL** della
+/// tipologia — per `PRIMO SALDO` dall'ultima REL PRIMO SALDO + 1 (nel seed 2026/10, quindi da 2026/11)
+/// fino a **dicembre dell'anno prossimo**. Un periodo futuro è quindi offerto dai menu a tendina per
+/// costruzione, non per caso.
 ///
 /// ATTENZIONE Nessuno valida il periodo lato SP (mese 0, mese 99999 e anno negativo vengono accettati e
 /// scritti — difetto già tracciato da `ExtremeAnnoMese_ShouldNotCrash_AndNoOp`). Questi test provano
@@ -111,9 +112,9 @@ public class GestioneFatturePosticipaFatturaFuturaHttpTests
         TestContext.Out.WriteLine($"mesi offerti: {string.Join(",", mesi)}");
 
         Assert.That(mesi, Does.Contain(Mese),
-            $"Il form non offre il mese {Mese}/{Anno} per {Tipologia}: la finestra e' pura date-math "
-            + "(da mese corrente -2 fino a dicembre dell'anno prossimo, per il primo saldo). Se questo "
-            + "test diventa rosso a fine anno, e' la finestra ad essere scivolata, non un difetto.");
+            $"Il form non offre il mese {Mese}/{Anno} per {Tipologia}: la finestra va dal mese dopo "
+            + "l'ultima REL PRIMO SALDO a dicembre dell'anno prossimo. Se questo test diventa rosso dopo "
+            + "un cambio del seed, e' l'ultima REL ad essersi spostata oltre il periodo, non un difetto.");
     }
 
     [Test]
