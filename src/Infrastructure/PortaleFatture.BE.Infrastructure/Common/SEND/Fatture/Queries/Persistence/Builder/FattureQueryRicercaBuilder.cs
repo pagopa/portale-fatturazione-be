@@ -258,30 +258,8 @@ SELECT listaFatture = (
          LEFT JOIN [pfw].[TipoCommessa] tC ON dF.[FkTipoCommessa] = tC.[TipoCommessa]
             where FTn.IdFattura = FT.IdFattura
          FOR JSON PATH
-     ) AS 'fattura.datiGeneraliDocumento',
-     (
-         SELECT
-             FR.NumeroLinea AS 'numerolinea',
-             ISNULL(FR.Testo,'') AS 'testo',
-             FR.CodiceMateriale AS 'codiceMateriale',
-             FR.Quantita AS 'quantita',
-             CAST(FR.PrezzoUnitario AS DECIMAL(10, 2))  AS 'prezzoUnitario',
-             --CAST(FR.Imponibile AS DECIMAL(10, 2))  AS 'imponibile',
-             CASE 
-                 WHEN (FR.CodiceMateriale LIKE 'STORN%' AND FR.CodiceMateriale LIKE '%NA%') 
-                 OR (FR.CodiceMateriale LIKE 'STORN%' AND FR.CodiceMateriale LIKE '%ND%' ) 
-                 THEN CAST(FR.Imponibile AS DECIMAL(10, 2))*-1 
-                 ELSE CAST(FR.Imponibile AS DECIMAL(10, 2)) END 
-             AS 'imponibile',
-	FR.PeriodoRiferimento as 'periodoRiferimento',
-             FR.PeriodoFatturazione as 'periodoFatturazione'
-         FROM [pfd].[FattureRighe] FR
-LEFT JOIN [pfw].[CodiciMateriali] CM
-ON FR.CodiceMateriale = CM.CodiceMateriale
-         WHERE FT.IdFattura = FR.FkIdFattura
-ORDER BY CM.Ordinamento
-         FOR JSON PATH
-     ) AS 'fattura.posizioni'
+     ) AS 'fattura.datiGeneraliDocumento'
+     -- posizioni: non piu' JSON annidato ma terzo result set (SelectPosizioniEmesse), attaccate in C#
  FROM
      [pfd].[FattureTestata] FT 
 	INNER JOIN pfd.Contratti c ON 
@@ -317,6 +295,67 @@ ORDER BY CM.Ordinamento
     )
 	ORDER BY FT.FkTipologiaFattura, FT.Progressivo
  FOR JSON PATH, INCLUDE_NULL_VALUES )";
+
+    /// <summary>
+    /// Posizioni delle fatture EMESSE come righe tabellari, terzo e quarto result set di api/fatture
+    /// (26/11/2026). Prima erano una subquery FOR JSON per fattura dentro _sqlView: su UAT, 2026/6, erano
+    /// l'81% del JSON (circa 25 MB su 31) e la lettura dell'unico nvarchar(max) superava il timeout.
+    ///
+    /// Il testo viaggia una volta sola: su 32.645 righe i testi distinti sono 2.944 (13,35 MB di testo
+    /// ripetuto). Il terzo result set e' il dizionario (IdTesto, Testo), il quarto sono le righe con IdTesto.
+    /// Entrambi vengono dalla stessa lettura nella variabile di tabella: con due SELECT separate una
+    /// scrittura concorrente potrebbe disallineare gli id.
+    ///
+    /// L'id si calcola con collation binaria piu' DATALENGTH: la collation del DB non distingue maiuscole
+    /// e il confronto ignora gli spazi finali, quindi 'Abc'/'abc' o 'x'/'x ' avrebbero lo stesso id e una
+    /// riga riceverebbe il testo dell'altra. Testo resta nvarchar(max) (oggi al massimo 264 caratteri): un
+    /// limite piu' basso farebbe fallire la query il giorno in cui arrivasse un testo piu' lungo.
+    ///
+    /// Espressioni delle colonne come nella subquery di prima (ISNULL, CAST a DECIMAL(10,2), segno degli
+    /// storni). E' un superset: le righe di fatture escluse da _sqlView (posticipate, contratti, filtro
+    /// inviata) vengono scartate in C#. Niente ORDER BY: l'ordine (NumeroLinea, poi Ordinamento) lo applica
+    /// la persistence; Ordinamento serve ai pari merito su NumeroLinea, che esistono (UAT, fattura 33348).
+    /// Niente SET NOCOUNT: il conteggio dell'INSERT non e' un result set, e l'opzione resterebbe sulla
+    /// connessione del pool.
+    /// </summary>
+    private static string _sqlPosizioniEmesse = @"
+DECLARE @posizioni TABLE (
+    IdFattura bigint, NumeroLinea int, IdTesto int, Testo nvarchar(max),
+    CodiceMateriale nvarchar(100), Quantita int,
+    PrezzoUnitario decimal(10, 2), Imponibile decimal(10, 2),
+    PeriodoRiferimento nvarchar(7), PeriodoFatturazione nvarchar(7), Ordinamento int);
+
+INSERT INTO @posizioni
+SELECT
+    FR.FkIdFattura,
+    FR.NumeroLinea,
+    DENSE_RANK() OVER (ORDER BY ISNULL(FR.Testo,'') COLLATE Latin1_General_100_BIN2, DATALENGTH(ISNULL(FR.Testo,''))),
+    ISNULL(FR.Testo,''),
+    FR.CodiceMateriale,
+    FR.Quantita,
+    CAST(FR.PrezzoUnitario AS DECIMAL(10, 2)),
+    CASE
+        WHEN (FR.CodiceMateriale LIKE 'STORN%' AND FR.CodiceMateriale LIKE '%NA%')
+        OR (FR.CodiceMateriale LIKE 'STORN%' AND FR.CodiceMateriale LIKE '%ND%' )
+        THEN CAST(FR.Imponibile AS DECIMAL(10, 2))*-1
+        ELSE CAST(FR.Imponibile AS DECIMAL(10, 2)) END,
+    FR.PeriodoRiferimento,
+    FR.PeriodoFatturazione,
+    CM.Ordinamento
+FROM [pfd].[FattureRighe] FR
+INNER JOIN [pfd].[FattureTestata] FT ON FT.IdFattura = FR.FkIdFattura
+LEFT JOIN [pfw].[CodiciMateriali] CM ON FR.CodiceMateriale = CM.CodiceMateriale
+WHERE FT.AnnoRiferimento = @AnnoRiferimento
+    AND FT.MeseRiferimento = @MeseRiferimento
+    [condition_tipologiafattura]
+    AND FT.FkIdEnte <> '4a4149af-172e-4950-9cc8-63ccc9a6d865' --esclusione pagopa
+    AND FT.TotaleFattura > 0;
+
+SELECT IdTesto, MIN(Testo) AS Testo FROM @posizioni GROUP BY IdTesto;
+
+SELECT IdFattura, NumeroLinea, IdTesto, CodiceMateriale, Quantita, PrezzoUnitario, Imponibile,
+    PeriodoRiferimento, PeriodoFatturazione, Ordinamento
+FROM @posizioni";
 
     private static string _sqlAnni = @"
 SELECT  
@@ -542,6 +581,15 @@ order by AnnoRiferimento, MeseRiferimento desc
         var condition = hasTipologia ? $"and {tipologiaCol} IN @TipologiaFattura" : string.Empty;
         return sql.Replace("[condition_tipologiafattura]", condition);
     }
+
+    /// <summary>
+    /// Posizioni delle fatture EMESSE (dizionario dei testi e righe, terzo e quarto result set di api/fatture),
+    /// con lo stesso filtro tipologia di
+    /// <see cref="SelectFattureRicerca"/> sul ramo EMESSE. Metodo PURO -> unit-testabile.
+    /// </summary>
+    public static string SelectPosizioniEmesse(bool hasTipologia)
+        => _sqlPosizioniEmesse.Replace("[condition_tipologiafattura]",
+            hasTipologia ? "and FT.FkTipologiaFattura IN @TipologiaFattura" : string.Empty);
 
     public static string SelectFattureInvioSap()
     {
