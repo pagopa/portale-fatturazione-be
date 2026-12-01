@@ -309,7 +309,7 @@ DateConstants AS (
            
         -- Parametro per framelegale (per DataChiusuraLegale)
         COALESCE(
-            (SELECT 
+            (SELECT TOP 1 
                 CASE 
                     WHEN CHARINDEX('-', framelegale) > 0 THEN
                         CAST(RIGHT(framelegale, LEN(framelegale) - CHARINDEX('-', framelegale)) AS INT)
@@ -421,10 +421,7 @@ MesiTrimestreCompleto AS (
             WHEN m.Month = 1 THEN DATEFROMPARTS(dc.CurrentYear - 1, 12, 19)
             ELSE DATEFROMPARTS(dc.CurrentYear, m.Month - 1, 19)
         END AS datavalidita,
-        CASE 
-            WHEN m.Month = 1 THEN DATEFROMPARTS(dc.CurrentYear - 1, 12, dc.GiornoFineLegale)
-            ELSE DATEFROMPARTS(dc.CurrentYear, m.Month - 1, dc.GiornoFineLegale)
-        END AS datavaliditalegale
+        {GiornoNelMesePrecedente("dc.CurrentYear", "m.Month", "dc.GiornoFineLegale")} AS datavaliditalegale
     FROM DateConstants dc
     CROSS JOIN QuarterLookup ql
     CROSS JOIN (SELECT 1 AS Month UNION SELECT 2 UNION SELECT 3 UNION SELECT 4 UNION 
@@ -496,12 +493,7 @@ MesiMancanti AS (
             ELSE 
                 DATEFROMPARTS(@annofiltro, am.Month - 1, 19)
         END AS datavalidita,
-        CASE 
-            WHEN am.Month = 1 THEN 
-                DATEFROMPARTS(@annofiltro - 1, 12, (SELECT GiornoFineLegale FROM DateConstants))
-            ELSE 
-                DATEFROMPARTS(@annofiltro, am.Month - 1, (SELECT GiornoFineLegale FROM DateConstants))
-        END AS datavaliditalegale
+        {GiornoNelMesePrecedente("@annofiltro", "am.Month", "(SELECT GiornoFineLegale FROM DateConstants)")} AS datavaliditalegale
     FROM AllMonths am
     CROSS JOIN Categorie c
     CROSS APPLY DateConstants dc
@@ -555,12 +547,7 @@ SELECT
     ) AS DataChiusura,
     -- DataChiusuraLegale: riferimento legale (framelegale del mese precedente)
     COALESCE(cf.datavaliditalegale, 
-        CASE 
-            WHEN dt.MeseValidita = 1 THEN 
-                DATEFROMPARTS(dt.AnnoValidita - 1, 12, dc.GiornoFineLegale)
-            ELSE 
-                DATEFROMPARTS(dt.AnnoValidita, dt.MeseValidita - 1, dc.GiornoFineLegale)
-        END
+        {GiornoNelMesePrecedente("dt.AnnoValidita", "dt.MeseValidita", "dc.GiornoFineLegale")}
     ) AS DataChiusuraLegale,
     COALESCE(cf.Quarter, CONCAT(dt.AnnoValidita, '-', ql.QuarterSuffix)) AS Quarter,
     -- LOGICA CORRETTA: confronta data corrente con DataChiusura specifica del record
