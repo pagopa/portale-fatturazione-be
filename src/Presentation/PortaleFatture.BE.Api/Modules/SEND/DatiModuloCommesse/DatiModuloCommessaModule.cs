@@ -777,6 +777,7 @@ public partial class DatiModuloCommessaModule
         var modulo = await handler.Send(new DatiModuloCommessaPrevisionaleQueryGetByAnno(authInfo)
         {
             AnnoValidita = null,
+            RecuperaRegioni = false,
         });
         if (modulo.IsNullNotAny())
             return NotFound();
@@ -956,6 +957,7 @@ public partial class DatiModuloCommessaModule
         var modulo = await handler.Send(new DatiModuloCommessaPrevisionaleQueryGetByAnno(authInfo)
         {
             AnnoValidita = null,
+            RegioniSoloObbligatori = true,
         });
         if (modulo.IsNullNotAny())
             return NotFound();
