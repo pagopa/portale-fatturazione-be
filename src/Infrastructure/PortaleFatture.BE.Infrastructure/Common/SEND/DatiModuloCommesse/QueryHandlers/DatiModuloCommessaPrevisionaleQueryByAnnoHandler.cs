@@ -51,18 +51,13 @@ namespace PortaleFatture.BE.Infrastructure.Common.SEND.DatiModuloCommesse.QueryH
             if (dati!.IsNullNotAny())
                 return null;
 
+            var regioniPerMese = await LeggiRegioniPerMese(command, dati!, ct);
+
             Dictionary<string, ModuloCommessaPrevisionaleTotaleDto> dic = [];
 
             foreach (var modulo in dati!)
             {
-                IEnumerable<ValoriRegioneDto>? valoriRegioni;
-                using (var uow = await _factory.Create(cancellationToken: ct))
-                {
-                    valoriRegioni = await uow.Query(new DatiValoriRegioneModuloCommessaQueryGetPersistence(
-                        command.AuthenticationInfo.IdEnte,
-                        modulo.AnnoValidita,
-                        modulo.MeseValidita), ct);
-                }
+                regioniPerMese.TryGetValue((modulo.AnnoValidita, modulo.MeseValidita), out var valoriRegioni);
 
                 if (!dic.TryGetValue($"{modulo.AnnoValidita}_{modulo.MeseValidita}", out var _prev))
                 {
@@ -151,6 +146,43 @@ namespace PortaleFatture.BE.Infrastructure.Common.SEND.DatiModuloCommesse.QueryH
             }
 
             return moduloCommessa;
+        }
+
+        /// <summary>
+        /// Valori per regione, <b>una lettura per mese</b> e tutte sulla stessa connessione.
+        ///
+        /// Le righe della previsionale sono una per mese × tipo spedizione: leggere le regioni dentro il ciclo
+        /// delle righe ripeteva la stessa query tre volte per mese, aprendo ogni volta una connessione. Con
+        /// <c>RecuperaRegioni = false</c> non si legge nulla; con <c>RegioniSoloObbligatori</c> solo i mesi
+        /// obbligatori. Un mese assente dal dizionario resta senza <c>ValoriRegione</c>.
+        /// </summary>
+        private async Task<Dictionary<(int Anno, int Mese), IEnumerable<ValoriRegioneDto>?>> LeggiRegioniPerMese(
+            DatiModuloCommessaPrevisionaleQueryGetByAnno command,
+            IEnumerable<ModuloCommessaPrevisionaleByAnnoDto> dati,
+            CancellationToken ct)
+        {
+            Dictionary<(int Anno, int Mese), IEnumerable<ValoriRegioneDto>?> regioniPerMese = [];
+            if (!command.RecuperaRegioni)
+                return regioniPerMese;
+
+            var mesi = dati
+                .Where(x => !command.RegioniSoloObbligatori || x.Source.IsObbligatorio())
+                .Select(x => (x.AnnoValidita, x.MeseValidita))
+                .Distinct()
+                .ToList();
+            if (mesi.Count == 0)
+                return regioniPerMese;
+
+            // transazionale: senza transazione DapperBase chiude la connessione dopo ogni query.
+            using var uow = await _factory.Create(true, cancellationToken: ct);
+            foreach (var (anno, mese) in mesi)
+            {
+                regioniPerMese[(anno, mese)] = await uow.Query(new DatiValoriRegioneModuloCommessaQueryGetPersistence(
+                    command.AuthenticationInfo.IdEnte,
+                    anno,
+                    mese), ct);
+            }
+            return regioniPerMese;
         }
     }
 }
