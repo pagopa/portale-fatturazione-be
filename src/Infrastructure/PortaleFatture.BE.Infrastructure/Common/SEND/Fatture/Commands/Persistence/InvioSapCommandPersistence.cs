@@ -214,17 +214,19 @@ public sealed record InvioSapRigaReinvio(long IdFattura, string NumeroDocumentoS
 /// parametro per valore sarebbero tre per fattura, oltre il limite di 2100 di SQL Server gia' con 700 fatture.
 /// Le righe si prendono dalla vista dettaglio fra le fatture inviate: se nel frattempo una e' cambiata, non viene
 /// inserita e l'handler se ne accorge dal numero di righe (409 GRUPPO_CAMBIATO).
+/// <c>DataFattura</c> (v2.11) e' una per batch, quindi un parametro solo, ripetuto su ogni riga: la legge la pipeline di
+/// DATA per <c>FkBatchId</c>. Colonna proposta dal BE a DATA il 01/12/2026 (D-r).
 /// </summary>
-public sealed class InvioSapDettaglioReinvioCommandPersistence(int batchId, IReadOnlyList<InvioSapRigaReinvio> righe)
+public sealed class InvioSapDettaglioReinvioCommandPersistence(int batchId, DateOnly dataFattura, IReadOnlyList<InvioSapRigaReinvio> righe)
     : DapperBase, ICommand<IReadOnlyList<long>>
 {
     public bool RequiresTransaction => true;
 
     private const string Sql = @"
         DECLARE @Inseriti TABLE (IdFattura BIGINT);
-        INSERT INTO [pfw].[DettaglioInvioSAP] (FkBatchId, FkIdFattura, FkStatoPrecedente, FkStato, NumeroDocStorno, Nota)
+        INSERT INTO [pfw].[DettaglioInvioSAP] (FkBatchId, FkIdFattura, FkStatoPrecedente, FkStato, NumeroDocStorno, Nota, DataFattura)
         OUTPUT INSERTED.FkIdFattura INTO @Inseriti
-        SELECT @BatchId, v.IdFattura, @StatoPrecedente, @Stato, j.NumeroDocStorno, j.Nota
+        SELECT @BatchId, v.IdFattura, @StatoPrecedente, @Stato, j.NumeroDocStorno, j.Nota, CAST(@DataFattura AS date)
           FROM OPENJSON(@Righe) WITH (
                    IdFattura       BIGINT         '$.idFattura',
                    NumeroDocStorno NVARCHAR(255)  '$.numeroDocumentoStorno',
@@ -248,6 +250,7 @@ public sealed class InvioSapDettaglioReinvioCommandPersistence(int batchId, IRea
             BatchId = batchId,
             StatoPrecedente = StatoFatturaSap.Inviata,
             Stato = StatoFatturaSap.Inviata,
+            DataFattura = dataFattura.ToDateTime(TimeOnly.MinValue),
             Righe = Serializza(righe)
         }, transaction)).OrderBy(id => id).ToList();
 }
