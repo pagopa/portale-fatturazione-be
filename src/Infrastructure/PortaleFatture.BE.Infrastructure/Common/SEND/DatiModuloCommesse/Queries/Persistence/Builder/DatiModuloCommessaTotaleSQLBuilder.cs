@@ -6,6 +6,23 @@ namespace PortaleFatture.BE.Infrastructure.Common.SEND.DatiModuloCommesse.Querie
 
 public class DatiModuloCommessaTotaleSQLBuilder
 {
+    /// <summary>
+    /// Espressione SQL: il giorno <paramref name="giorno"/> del mese che precede <paramref name="anno"/>/<paramref name="mese"/>,
+    /// riportato all'ultimo giorno di quel mese se il mese è più corto (stessa regola di
+    /// <c>pfd.vConfigurazioneDatiModuloCommessa</c>).
+    ///
+    /// Sostituisce <c>DATEFROMPARTS(anno, mese - 1, giorno)</c>: il giorno arriva da
+    /// <c>cfg.FrameModuloCommessa.framelegale</c> del mese corrente e, se vale 29-31 (o 31 di default quando
+    /// manca il trattino), la data non esiste per i mesi corti e l'intera query falliva con
+    /// "Cannot construct data type date".
+    /// </summary>
+    private static string GiornoNelMesePrecedente(string anno, string mese, string giorno) => $@"(
+            SELECT DATEADD(DAY,
+                       CASE WHEN {giorno} > DAY(EOMONTH(mp.primo)) THEN DAY(EOMONTH(mp.primo)) ELSE {giorno} END - 1,
+                       mp.primo)
+            FROM (SELECT DATEADD(MONTH, -1, DATEFROMPARTS({anno}, {mese}, 1)) AS primo) mp
+        )";
+
     private static string WhereByAnno()
     {
         DatiModuloCommessaTotale? obj;
