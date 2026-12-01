@@ -119,7 +119,30 @@ public class InvioSapContrattoTests
             var p = root.GetProperty("parametri")[0];
             Assert.That(p.GetProperty("tipoFattura").GetString(), Is.EqualTo("PRIMO SALDO"));
             Assert.That(p.GetProperty("MesidaFatturare")[0].GetString(), Is.EqualTo("209302"), "Mese a due cifre, formato legacy.");
+            Assert.That(root.TryGetProperty("DataFattura", out _), Is.False, "Primo invio: la chiave DataFattura non c'e'.");
         });
+    }
+
+    [Test]
+    public void BodyPipeline_ReInvio_ShouldContenereDataFattura_AccantoABatchIdEMessageId()
+    {
+        var json = JsonSerializer.Serialize(InvioSapPipelineRequest.Crea(9312, 48211, "PRIMO SALDO", 2093, 2, new DateOnly(2093, 3, 5)));
+        using var doc = JsonDocument.Parse(json);
+        var root = doc.RootElement;
+        Assert.Multiple(() =>
+        {
+            Assert.That(root.GetProperty("DataFattura").GetString(), Is.EqualTo("2093-03-05"), "AAAA-MM-GG, giorno e mese a due cifre.");
+            Assert.That(root.EnumerateObject().Select(p => p.Name), Is.EqualTo(new[] { "BatchId", "MessageId", "DataFattura", "parametri" }));
+        });
+    }
+
+    [Test]
+    public void BodyPipeline_ConLeOpzioniWebDiPostAsJson_ShouldTenereINomiEsatti()
+    {
+        // createRun usa PostAsJsonAsync (opzioni Web, camelCase): i JsonPropertyName devono vincere sulla naming policy.
+        var json = JsonSerializer.Serialize(InvioSapPipelineRequest.Crea(1, 2, "PRIMO SALDO", 2093, 2, new DateOnly(2093, 3, 5)),
+            new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        Assert.That(json, Does.Contain("\"DataFattura\":\"2093-03-05\"").And.Contain("\"BatchId\":1").And.Contain("\"MessageId\":2"));
     }
 
     // =============================================================================================
