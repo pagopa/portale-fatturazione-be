@@ -5,6 +5,13 @@ namespace PortaleFatture.BE.Infrastructure.Common.SEND.DatiModuloCommesse.Extens
 
 public static class ModuloCommessaExtensions
 {
+    /// <summary>
+    /// Un mese è obbligatorio se il suo <c>Source</c> contiene "obbliga", senza badare alle maiuscole:
+    /// lo stesso criterio con cui le rotte <c>obbligatori/verifica</c> e <c>obbligatori/lista</c> filtrano i mesi.
+    /// </summary>
+    public static bool IsObbligatorio(this string? source)
+        => source != null && source.Contains("obbliga", StringComparison.CurrentCultureIgnoreCase);
+
     public static int? SommaTotali(params int?[] valori)
     { 
         if (valori.All(v => v == null))
