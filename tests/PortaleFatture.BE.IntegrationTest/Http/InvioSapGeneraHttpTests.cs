@@ -175,6 +175,9 @@ public class InvioSapGeneraHttpTests
             Assert.That(InvioSapTestData.Scalar("SELECT JSON_VALUE(CAST(Json AS nvarchar(max)), '$.batchId') FROM pfd.Messaggi WHERE IdMessaggio = @m", ("@m", richiesta.IdMessaggio)),
                 Is.EqualTo(batchId.ToString()), "Il Json del messaggio non deve essere '{}' (proprieta' read-only dei tipi anonimi).");
             Assert.That(richiesta.BatchId, Is.EqualTo(batchId), "Il body di createRun porta il BatchId scritto.");
+            Assert.That(richiesta.DataFattura, Is.Null, "Il Genera non passa una data fattura a createRun (solo il re-invio).");
+            Assert.That(InvioSapTestData.Scalar($"SELECT COUNT(*) FROM {InvioSapTestData.Dettaglio} WHERE FkBatchId = @b AND DataFattura IS NOT NULL", ("@b", batchId)),
+                Is.EqualTo(0), "Il Genera lascia NULL la colonna DataFattura del Dettaglio (DDL di DATA, 01/12/2026 12:09).");
             Assert.That(richiesta.Parametri![0].MesiDaFatturare, Is.EqualTo(new[] { "200302" }));
         });
 

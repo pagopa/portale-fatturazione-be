@@ -46,6 +46,9 @@ public sealed class InvioSapStoricoInvioResponse
     public DateTime? Data { get; init; }
     public string? Testo { get; init; }
     public string? Azione { get; init; }
+
+    /// <summary>Data fattura indicata nel re-invio (<c>"AAAA-MM-GG"</c>); <c>null</c> per il primo invio.</summary>
+    public DateOnly? DataFattura { get; init; }
 }
 
 public sealed class InvioSapGeneraResponse

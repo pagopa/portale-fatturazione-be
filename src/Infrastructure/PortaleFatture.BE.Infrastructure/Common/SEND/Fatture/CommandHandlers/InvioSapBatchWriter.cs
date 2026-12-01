@@ -27,7 +27,8 @@ internal sealed record InvioSapBatchDaScrivere(
     InvioSapModalita Modalita,
     int NumeroAtteso,
     bool VuotoComeNonTrovate,
-    string Rotta);
+    string Rotta,
+    DateOnly? DataFattura = null);
 
 /// <summary>
 /// Le scritture comuni a <c>genera</c> e <c>reinvia</c>, nell'ordine deciso con DATA il 10/11/2026
@@ -62,7 +63,7 @@ internal static class InvioSapBatchWriter
         Func<IDbContext, int, CancellationToken, Task<IReadOnlyList<long>>> inserisciDettaglio,
         CancellationToken ct)
     {
-        var (anno, mese, tipologia, modalita, numeroAtteso, vuotoComeNonTrovate, rotta) = batchDaScrivere;
+        var (anno, mese, tipologia, modalita, numeroAtteso, vuotoComeNonTrovate, rotta, dataFattura) = batchDaScrivere;
 
         InvioSapBatchCreato batch;
         IReadOnlyList<long> inseriti;
@@ -158,7 +159,7 @@ internal static class InvioSapBatchWriter
         try
         {
             run = await synapse.AvviaGenerazioneJsonSap(options.Synapse?.PipelineNameSAP,
-                InvioSapPipelineRequest.Crea(batch.BatchId, idMessaggio, tipologia, anno, mese), ct);
+                InvioSapPipelineRequest.Crea(batch.BatchId, idMessaggio, tipologia, anno, mese, dataFattura), ct);
         }
         catch (Exception ex)
         {

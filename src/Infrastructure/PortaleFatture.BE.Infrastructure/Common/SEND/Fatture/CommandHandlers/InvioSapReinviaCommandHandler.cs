@@ -51,18 +51,19 @@ public sealed class InvioSapReinviaCommandHandler(
         if (esitoSelezione is not null)
             return esitoSelezione;
 
-        // 4. e 5. Transazione, commit e createRun. La data della nota e' la stessa per tutte le fatture del batch.
+        // 4. e 5. Transazione, commit e createRun. Data della nota e data fattura sono le stesse per tutto il batch.
         var adesso = DateTime.UtcNow;
+        var dataFattura = InvioSapRegoleReinvio.LeggiDataFattura(richiesta.DataFattura)!.Value;
         var righe = richiesta.Fatture!
             .Select(f => new InvioSapRigaReinvio(
                 f!.IdFattura!.Value,
                 f.NumeroDocumentoStorno!.Trim(),
-                new InvioSapNota(adesso, f.Nota!.Trim(), InvioSapRegole.DescrizioneAzione).ToJson()))
+                new InvioSapNota(adesso, f.Nota!.Trim(), InvioSapRegole.DescrizioneAzione, dataFattura).ToJson()))
             .ToList();
 
         return await InvioSapBatchWriter.Scrivi(factory, mediator, synapse, options, logger, authInfo,
-            new InvioSapBatchDaScrivere(anno, mese, tipologia, InvioSapModalita.ReInvio, righe.Count, VuotoComeNonTrovate: false, Rotta: "reinvia"),
-            (uow, batchId, token) => uow.Execute(new InvioSapDettaglioReinvioCommandPersistence(batchId, righe), token),
+            new InvioSapBatchDaScrivere(anno, mese, tipologia, InvioSapModalita.ReInvio, righe.Count, VuotoComeNonTrovate: false, Rotta: "reinvia", DataFattura: dataFattura),
+            (uow, batchId, token) => uow.Execute(new InvioSapDettaglioReinvioCommandPersistence(batchId, dataFattura, righe), token),
             ct);
     }
 }

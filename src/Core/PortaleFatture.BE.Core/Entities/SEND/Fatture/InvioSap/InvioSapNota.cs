@@ -6,12 +6,17 @@ namespace PortaleFatture.BE.Core.Entities.SEND.Fatture.InvioSap;
 
 /// <summary>
 /// Nota di un invio: colonna <c>Nota</c> (tipo <c>json</c>) di <c>pfw.DettaglioInvioSAP</c>, formato di DATA
-/// <c>{"Data","Testo","Azione"}</c>. Le viste la restituiscono aggregata in <c>NoteInvio</c>/<c>Note</c> come
-/// <c>[{"Nota":{...}},...]</c> (FOR JSON PATH, ordinata per batch).
+/// <c>{"Data","Testo","Azione"}</c>, piu' <c>"DataFattura"</c> (<c>AAAA-MM-GG</c>) nel solo re-invio
+/// (<c>PUT reinvia</c>, v2.11): la data fattura indicata per la fattura re-inviata. Come usarla verso SAP lo decide
+/// DATA nella pipeline; nel primo invio il campo non c'e'. Le viste la restituiscono aggregata in
+/// <c>NoteInvio</c>/<c>Note</c> come <c>[{"Nota":{...}},...]</c> (FOR JSON PATH, ordinata per batch).
 /// In DEV la data compare in due formati (C7): <c>2026-10-27 17:21:40.147</c> e ISO a 7 decimali.
 /// </summary>
-public sealed record InvioSapNota(DateTime? Data, string? Testo, string? Azione)
+public sealed record InvioSapNota(DateTime? Data, string? Testo, string? Azione, DateOnly? DataFattura = null)
 {
+    public const string CampoDataFattura = "DataFattura";
+    public const string FormatoDataFattura = "yyyy-MM-dd";
+
     private static readonly string[] FormatiData =
     [
         "yyyy-MM-dd HH:mm:ss.FFFFFFF",
@@ -27,13 +32,22 @@ public sealed record InvioSapNota(DateTime? Data, string? Testo, string? Azione)
         DefaultIgnoreCondition = JsonIgnoreCondition.Never
     };
 
-    /// <summary>JSON da scrivere nella colonna: data in ISO UTC, come le righe recenti di DATA.</summary>
-    public string ToJson() => JsonSerializer.Serialize(new Dictionary<string, string?>
+    /// <summary>
+    /// JSON da scrivere nella colonna: data in ISO UTC, come le righe recenti di DATA. <c>DataFattura</c> compare solo
+    /// se valorizzata, cosi' la nota del primo invio resta identica al formato di DATA.
+    /// </summary>
+    public string ToJson()
     {
-        ["Data"] = Data?.ToString("yyyy-MM-ddTHH:mm:ss.fffffff", CultureInfo.InvariantCulture),
-        ["Testo"] = Testo,
-        ["Azione"] = Azione
-    }, OpzioniScrittura);
+        var campi = new Dictionary<string, string?>
+        {
+            ["Data"] = Data?.ToString("yyyy-MM-ddTHH:mm:ss.fffffff", CultureInfo.InvariantCulture),
+            ["Testo"] = Testo,
+            ["Azione"] = Azione
+        };
+        if (DataFattura is { } dataFattura)
+            campi[CampoDataFattura] = dataFattura.ToString(FormatoDataFattura, CultureInfo.InvariantCulture);
+        return JsonSerializer.Serialize(campi, OpzioniScrittura);
+    }
 
     /// <summary>
     /// Legge l'aggregato delle viste. Non lancia mai: JSON nullo, vuoto o malformato danno una lista vuota,
@@ -77,7 +91,19 @@ public sealed record InvioSapNota(DateTime? Data, string? Testo, string? Azione)
     }
 
     private static InvioSapNota DaOggetto(JsonElement nota) =>
-        new(LeggiData(Stringa(nota, "Data")), Stringa(nota, "Testo"), Stringa(nota, "Azione"));
+        new(LeggiData(Stringa(nota, "Data")), Stringa(nota, "Testo"), Stringa(nota, "Azione"),
+            LeggiDataFattura(Stringa(nota, CampoDataFattura)));
+
+    /// <summary>
+    /// <c>AAAA-MM-GG</c>; tollera anche una data con ora, di cui prende il giorno. Assente o illeggibile: <c>null</c>.
+    /// </summary>
+    public static DateOnly? LeggiDataFattura(string? testo)
+    {
+        if (string.IsNullOrWhiteSpace(testo)) return null;
+        if (DateOnly.TryParseExact(testo.Trim(), FormatoDataFattura, CultureInfo.InvariantCulture, DateTimeStyles.None, out var data))
+            return data;
+        return LeggiData(testo) is { } conOra ? DateOnly.FromDateTime(conOra) : null;
+    }
 
     private static string? Stringa(JsonElement oggetto, string nome) =>
         oggetto.ValueKind == JsonValueKind.Object

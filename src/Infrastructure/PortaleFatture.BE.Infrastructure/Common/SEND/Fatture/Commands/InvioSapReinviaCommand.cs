@@ -15,6 +15,7 @@ public sealed class InvioSapReinviaCommand(IAuthenticationInfo authenticationInf
     public int? Anno { get; init; }
     public int? Mese { get; init; }
     public string? TipologiaFattura { get; init; }
+    public string? DataFattura { get; init; }
     public IReadOnlyList<InvioSapFatturaDaReinviare?>? Fatture { get; init; }
 
     public InvioSapRichiestaReinvio ToRichiesta() => new()
@@ -22,6 +23,7 @@ public sealed class InvioSapReinviaCommand(IAuthenticationInfo authenticationInf
         Anno = Anno,
         Mese = Mese,
         TipologiaFattura = TipologiaFattura,
+        DataFattura = DataFattura,
         Fatture = Fatture
     };
 }

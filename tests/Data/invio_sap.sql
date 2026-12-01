@@ -44,6 +44,11 @@ CREATE TABLE [pfw].[DettaglioInvioSAP] (
     [FkStato]           INT            NOT NULL,
     [NumeroDocStorno]   NVARCHAR (255) NULL,
     [Nota]              JSON           NOT NULL,
+    -- colonne del re-invio (DDL di DATA del 01/12/2026 12:09): il BE scrive solo DataFattura
+    [DataFatturaPrecedente] DATETIME2 (7) NULL,
+    [DataFattura]       DATETIME2 (7)  NULL,
+    [ProgressivoPrecedente] BIGINT     NULL,
+    [Progressivo]       BIGINT         NULL,
     CONSTRAINT [PK_DettaglioInvioSAP_1] PRIMARY KEY CLUSTERED ([FkBatchId] ASC, [FkIdFattura] ASC),
     CONSTRAINT [FK_BatchId] FOREIGN KEY ([FkBatchId]) REFERENCES [pfw].[RegistroInvioSAP] ([BatchId]),
     CONSTRAINT [FK_IdFattura] FOREIGN KEY ([FkIdFattura]) REFERENCES [pfd].[FattureTestata] ([IdFattura]),
