@@ -11,6 +11,10 @@ public class DatiValoriRegioneModuloCommessaQueryGetPersistence(string? idEnte, 
     private readonly int _anno = anno;
     private readonly int _mese = mese;
     private readonly string? _idEnte = idEnte;
+
+    public string? IdEnte => _idEnte;
+    public int Anno => _anno;
+    public int Mese => _mese;
     private static readonly string _sqlSelect = DatiModuloCommessaTotaleSQLBuilder.SelectValoriRegioni();
 
     public async Task<IEnumerable<ValoriRegioneDto>?> Execute(IDbConnection? connection, string schema, IDbTransaction? transaction, CancellationToken ct = default)
