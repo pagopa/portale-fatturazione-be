@@ -101,7 +101,7 @@ DateConstants AS (
         
         -- Parametri per il periodo modificabile dal frame della configurazione (default 1-19)
         COALESCE(
-            (SELECT 
+            (SELECT TOP 1 
                 CASE 
                     WHEN CHARINDEX('-', frame) > 0 THEN
                         CAST(LEFT(frame, CHARINDEX('-', frame) - 1) AS INT)
@@ -113,7 +113,7 @@ DateConstants AS (
             1
         ) AS GiornoInizio,
         COALESCE(
-            (SELECT 
+            (SELECT TOP 1 
                 CASE 
                     WHEN CHARINDEX('-', frame) > 0 THEN
                         CAST(RIGHT(frame, LEN(frame) - CHARINDEX('-', frame)) AS INT)
@@ -127,7 +127,7 @@ DateConstants AS (
         
         -- Parametri per framelegale (stessa logica di frame)
         COALESCE(
-            (SELECT 
+            (SELECT TOP 1 
                 CASE 
                     WHEN CHARINDEX('-', framelegale) > 0 THEN
                         CAST(RIGHT(framelegale, LEN(framelegale) - CHARINDEX('-', framelegale)) AS INT)
