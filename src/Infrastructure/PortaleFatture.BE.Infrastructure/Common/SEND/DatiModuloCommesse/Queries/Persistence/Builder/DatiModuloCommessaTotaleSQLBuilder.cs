@@ -254,12 +254,7 @@ SELECT
     ) AS DataChiusura,
     -- DataChiusuraLegale usando framelegale
     COALESCE(cf.datavaliditalegale, 
-        CASE 
-            WHEN dt.MeseValidita = 1 THEN 
-                DATEFROMPARTS(dt.AnnoValidita - 1, 12, dc.GiornoFineLegale)
-            ELSE 
-                DATEFROMPARTS(dt.AnnoValidita, dt.MeseValidita - 1, dc.GiornoFineLegale)
-        END
+        {GiornoNelMesePrecedente("dt.AnnoValidita", "dt.MeseValidita", "dc.GiornoFineLegale")}
     ) AS DataChiusuraLegale,
     COALESCE(cf.Quarter, CONCAT(dt.AnnoValidita, '-', ql.QuarterSuffix)) AS Quarter,
     -- LOGICA AGGIORNATA: se oggi è oltre il frame, tutti i record diventano non modificabili tranne i FACOLTATIVI
