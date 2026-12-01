@@ -174,6 +174,7 @@ public sealed class InvioSapReinviataExcelDto
         MeseRiferimento = riga.MeseRiferimento.GetMonth(),
         ConteggioInvio = riga.ConteggioInvio,
         Note = string.Join(Environment.NewLine, InvioSapNota.ParseNoteInvio(riga.Note)
-            .Select(n => $"{n.Data?.ItalianTime():dd/MM/yyyy HH:mm} {n.Testo}".Trim()))
+            .Select(n => ($"{n.Data?.ItalianTime():dd/MM/yyyy HH:mm} {n.Testo}"
+                + (n.DataFattura is { } df ? $" (data fattura {df:dd/MM/yyyy})" : string.Empty)).Trim()))
     };
 }
