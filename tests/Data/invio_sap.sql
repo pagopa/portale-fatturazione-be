@@ -50,8 +50,8 @@ CREATE TABLE [pfw].[DettaglioInvioSAP] (
     [ProgressivoPrecedente] BIGINT     NULL,
     [Progressivo]       BIGINT         NULL,
     CONSTRAINT [PK_DettaglioInvioSAP_1] PRIMARY KEY CLUSTERED ([FkBatchId] ASC, [FkIdFattura] ASC),
+    -- Nessuna FK su FkIdFattura: la DDL di UAT del 03/12/2026 ha solo FK_BatchId e FK_Stato.
     CONSTRAINT [FK_BatchId] FOREIGN KEY ([FkBatchId]) REFERENCES [pfw].[RegistroInvioSAP] ([BatchId]),
-    CONSTRAINT [FK_IdFattura] FOREIGN KEY ([FkIdFattura]) REFERENCES [pfd].[FattureTestata] ([IdFattura]),
     CONSTRAINT [FK_Stato] FOREIGN KEY ([FkStato]) REFERENCES [pfw].[TipoStatoFattura] ([IdStato])
 );
 GO
@@ -123,13 +123,15 @@ GO
 -- Fatture 2003 (be-invio-sap.md §13.2)
 --   9501 ANTICIPO 2003/1            inviata, solo migrazione 9001      -> assente dalle re-inviate (C3)
 --   9502 PRIMO SALDO 2003/1         inviata, 9001 + 9003 ERRORE + 9004 -> conteggio 2, 3 note (C4, C8, C13)
---   9503 PRIMO SALDO 2003/1 TD04    inviata, 9001, IdDocumento ''      -> C11, ente 2
+--   9503 PRIMO SALDO 2003/1 TD04    inviata, 9001, IdDocumento ''      -> C11, ente 2 (importo > 0: le viste 1.1 escludono <= 0)
 --   9504 VAR. SEMESTRALE 2003/7     inviata, 9005                      -> un solo invio
 --   9505, 9506 PRIMO SALDO 2003/2   da inviare                         -> rigo DA_INVIARE, primo invio (C1)
 --   9507 PRIMO SALDO 2003/2         inviata, 9002                      -> esclusa dal primo invio
 --   9508 PRIMO SALDO 2003/2         NULL (in elaborazione)             -> esclusa, rigo IN_ELABORAZIONE (C2)
 --   9509 SECONDO SALDO 2003/2       da inviare                         -> esclusa dal primo invio di PRIMO SALDO
---   9510 ACCONTO 2003/3, ente PagoPA da inviare                        -> la griglia non filtra l'ente (C14)
+--   9510 ACCONTO 2003/3              da inviare, ente fuori anagrafica  -> in griglia si', nel dettaglio no (C14)
+--   9511 PRIMO SALDO 2003/2 TD04    da inviare, importo -10.00         -> esclusa da griglia, dettaglio e Genera (C15)
+--   9512 PRIMO SALDO 2003/2         da inviare, ente PagoPA            -> esclusa da griglia, dettaglio e Genera (C15)
 -- ---------------------------------------------------------------------------------------------
 SET IDENTITY_INSERT pfd.FattureTestata ON;
 IF NOT EXISTS (SELECT 1 FROM pfd.FattureTestata WHERE IdFattura BETWEEN 9501 AND 9510)
@@ -140,14 +142,25 @@ INSERT INTO pfd.FattureTestata
 VALUES
  (9501, '11111111-1111-1111-1111-111111111111', 'ANTICIPO',        2003, 1, 1,    'prod-pn', 'TD01', '2003-02-10', 'IT-9501', 101.00, 'EUR', 'MP5', 9501, NULL, NULL),
  (9502, '11111111-1111-1111-1111-111111111111', 'PRIMO SALDO',     2003, 1, 1,    'prod-pn', 'TD01', '2003-02-10', 'IT-9502', 102.00, 'EUR', 'MP5', 9502, NULL, NULL),
- (9503, '22222222-2222-2222-2222-222222222222', 'PRIMO SALDO',     2003, 1, 1,    'prod-pn', 'TD04', '2003-02-10', 'IT-9503', -10.00, 'EUR', 'MP5', 9503, '',   NULL),
+ (9503, '22222222-2222-2222-2222-222222222222', 'PRIMO SALDO',     2003, 1, 1,    'prod-pn', 'TD04', '2003-02-10', 'IT-9503', 103.00, 'EUR', 'MP5', 9503, '',   NULL),
  (9504, '11111111-1111-1111-1111-111111111111', 'VAR. SEMESTRALE', 2003, 7, 1,    'prod-pn', 'TD01', '2003-08-10', 'IT-9504', 104.00, 'EUR', 'MP5', 9504, NULL, '2003_1'),
  (9505, '11111111-1111-1111-1111-111111111111', 'PRIMO SALDO',     2003, 2, 0,    'prod-pn', 'TD01', '2003-03-10', 'IT-9505', 105.00, 'EUR', 'MP5', 9505, NULL, NULL),
  (9506, '22222222-2222-2222-2222-222222222222', 'PRIMO SALDO',     2003, 2, 0,    'prod-pn', 'TD01', '2003-03-10', 'IT-9506', 106.00, 'EUR', 'MP5', 9506, NULL, NULL),
  (9507, '11111111-1111-1111-1111-111111111111', 'PRIMO SALDO',     2003, 2, 1,    'prod-pn', 'TD01', '2003-03-10', 'IT-9507', 107.00, 'EUR', 'MP5', 9507, NULL, NULL),
  (9508, '22222222-2222-2222-2222-222222222222', 'PRIMO SALDO',     2003, 2, NULL, 'prod-pn', 'TD01', '2003-03-10', 'IT-9508', 108.00, 'EUR', 'MP5', 9508, NULL, NULL),
  (9509, '11111111-1111-1111-1111-111111111111', 'SECONDO SALDO',   2003, 2, 0,    'prod-pn', 'TD01', '2003-03-10', 'IT-9509', 109.00, 'EUR', 'MP5', 9509, NULL, NULL),
- (9510, '4a4149af-172e-4950-9cc8-63ccc9a6d865', 'ACCONTO',         2003, 3, 0,    'prod-pn', 'TD01', '2003-04-10', 'IT-9510', 110.00, 'EUR', 'MP5', 9510, NULL, NULL);
+ (9510, '95100000-0000-0000-0000-000000000000', 'ACCONTO',         2003, 3, 0,    'prod-pn', 'TD01', '2003-04-10', 'IT-9510', 110.00, 'EUR', 'MP5', 9510, NULL, NULL);
+
+-- Esclusioni delle viste 1.1 (27/11/2026) nel rigo DA_INVIARE del primo invio: senza gli stessi filtri nel Genera
+-- il BE inserirebbe 4 fatture contro le 2 della griglia, e risponderebbe 409 GRUPPO_CAMBIATO.
+IF NOT EXISTS (SELECT 1 FROM pfd.FattureTestata WHERE IdFattura BETWEEN 9511 AND 9512)
+INSERT INTO pfd.FattureTestata
+ (IdFattura, FkIdEnte, FkTipologiaFattura, AnnoRiferimento, MeseRiferimento, FatturaInviata,
+  FkProdotto, FkIdTipoDocumento, DataFattura, IdentificativoFattura, TotaleFattura, Divisa, MetodoPagamento,
+  Progressivo, IdDocumento, Semestre)
+VALUES
+ (9511, '11111111-1111-1111-1111-111111111111', 'PRIMO SALDO',     2003, 2, 0,    'prod-pn', 'TD04', '2003-03-10', 'IT-9511', -10.00, 'EUR', 'MP5', 9511, NULL, NULL),
+ (9512, '4a4149af-172e-4950-9cc8-63ccc9a6d865', 'PRIMO SALDO',     2003, 2, 0,    'prod-pn', 'TD01', '2003-03-10', 'IT-9512', 112.00, 'EUR', 'MP5', 9512, NULL, NULL);
 SET IDENTITY_INSERT pfd.FattureTestata OFF;
 GO
 
@@ -181,6 +194,12 @@ INSERT INTO pfw.DettaglioInvioSAP (FkBatchId, FkIdFattura, FkStatoPrecedente, Fk
  (9003, 9502, 5, 5, 'NC-2003-0001', '{"Data":"2003-04-02T09:00:00.1234567","Testo":"Re-invio seed in errore","Azione":"GeneraJsonFatture"}'),
  (9004, 9502, 5, 5, 'NC-2003-0002', '{"Data":"2003-04-03T09:00:00.1234567","Testo":"Re-invio seed completato","Azione":"GeneraJsonFatture"}'),
  (9005, 9504, 4, 5, NULL,           '{"Data":"2003-09-01T09:00:00.1234567","Testo":"Primo invio seed VAR","Azione":"GeneraJsonFatture"}');
+GO
+
+-- Re-invio 9004 come lo lascia il PUT reinvia (DataFattura) e poi la pipeline di DATA (Progressivo): serve al report
+-- Fatture Re-Inviate v1.2, che espone i valori dell'invio. Il primo invio (9001) li lascia NULL. UPDATE idempotente.
+UPDATE pfw.DettaglioInvioSAP SET DataFattura = '2003-04-03', Progressivo = 2
+ WHERE FkBatchId = 9004 AND FkIdFattura = 9502;
 GO
 
 -- Riga di lock SCADUTA e non cancellata (C9): la vista non la mostra, ma la PK su FkIdAzione

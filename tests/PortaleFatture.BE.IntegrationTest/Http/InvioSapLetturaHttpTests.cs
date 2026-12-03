@@ -116,9 +116,10 @@ public class InvioSapLetturaHttpTests
         {
             Assert.That(resp.StatusCode, Is.EqualTo(HttpStatusCode.OK));
             Assert.That(corpo.GetProperty("count").GetInt32(), Is.EqualTo(2));
-            Assert.That(f9502.GetProperty("numeroInvii").GetInt32(), Is.EqualTo(3), "C13: anche la nota del batch in errore.");
+            Assert.That(f9502.GetProperty("numeroInvii").GetInt32(), Is.EqualTo(2), "C13, vista 1.4: solo le note dei batch COMPLETATO (9001, 9004), non quella di 9003 in errore.");
             Assert.That(f9502.GetProperty("storicoInvii")[0].GetProperty("testo").GetString(), Is.EqualTo("Migrazione seed"));
-            Assert.That(f9502.GetProperty("storicoInvii")[2].GetProperty("nInvio").GetInt32(), Is.EqualTo(3));
+            Assert.That(f9502.GetProperty("storicoInvii")[1].GetProperty("testo").GetString(), Is.EqualTo("Re-invio seed completato"));
+            Assert.That(f9502.GetProperty("storicoInvii")[1].GetProperty("nInvio").GetInt32(), Is.EqualTo(2));
             Assert.That(f9502.GetProperty("nomeFile").GetString(), Is.EqualTo("FatturePagoPa_seed.json"));
             Assert.That(f9502.GetProperty("statoInvio").GetString(), Is.EqualTo("INVIATE"));
             Assert.That(f9503.GetProperty("idDocumento").ValueKind, Is.EqualTo(JsonValueKind.Null), "C11.");
@@ -217,9 +218,13 @@ public class InvioSapLetturaHttpTests
         {
             Assert.That(resp.StatusCode, Is.EqualTo(HttpStatusCode.OK));
             Assert.That(resp.Content.Headers.ContentDisposition?.FileName?.Trim('"'), Does.StartWith("InvioSAP_Reinviate_2003_"));
-            Assert.That(righe.Count, Is.EqualTo(2), "Intestazione + 9502 (C3: 9501 migrata una volta non e' re-inviata).");
-            Assert.That(righe[1][0], Is.EqualTo("9502"));
-            Assert.That(righe[1][10], Is.EqualTo("2"), "ConteggioInvio.");
+            Assert.That(righe.Count, Is.EqualTo(3), "Intestazione + i due invii COMPLETATI di 9502 (C3: 9501 migrata una volta non e' re-inviata).");
+            Assert.That(righe[0][10..], Is.EqualTo(new[] { "N. Doc. Storno", "Note" }), "Lo storno sta subito prima delle note.");
+            Assert.That(righe.Skip(1).Select(r => r[0]), Is.All.EqualTo("9502"));
+            Assert.That(righe[1].Last(), Does.EndWith("Migrazione seed"), "Prima il primo invio, in ordine di data della nota.");
+            Assert.That(righe[2][6], Is.EqualTo("03/04/2003"), "Data fattura del re-invio.");
+            Assert.That(righe[2][10], Is.EqualTo("NC-2003-0002"), "N. Doc. Storno del re-invio.");
+            Assert.That(righe[2][11], Does.EndWith("Re-invio seed completato"), "La singola nota dell'invio.");
         });
     }
 

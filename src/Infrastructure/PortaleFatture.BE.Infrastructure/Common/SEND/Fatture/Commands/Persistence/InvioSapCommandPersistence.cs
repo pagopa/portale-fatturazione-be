@@ -93,9 +93,10 @@ public sealed class InvioSapMarcaInElaborazioneCommandPersistence(int batchId) :
 /// <summary>
 /// Primo invio del rigo intero: tutte le fatture del rigo <c>DA_INVIARE</c> (chiave D10: Tipologia, Anno, Mese,
 /// <c>FatturaInviata = 0</c>), da NON INVIATA (4) a INVIATA (5), senza storno. Restituisce gli id inseriti.
-/// Le fatture posticipate (0) o eliminate (3) in Gestione Fatture restano fuori, con la stessa condizione di
-/// <c>be.vwInvioSAPGriglia</c> e <c>be.vwInvioSAPDettaglio</c> (versione 1.1 di DATA): il numero inserito deve
-/// coincidere con il <c>NumeroFatture</c> del rigo, altrimenti il Genera risponde 409 GRUPPO_CAMBIATO.
+/// Restano fuori, con le stesse condizioni di <c>be.vwInvioSAPGriglia</c> 1.1 (27/11/2026): le fatture con importo
+/// &lt;= 0, quelle dell'ente PagoPA e quelle posticipate (0) o eliminate (3) in Gestione Fatture. Il numero inserito
+/// deve coincidere con il <c>NumeroFatture</c> del rigo, altrimenti il Genera risponde 409 GRUPPO_CAMBIATO: se DATA
+/// cambia i filtri della griglia, questa query va riallineata.
 /// </summary>
 public sealed class InvioSapDettaglioPrimoInvioCommandPersistence(int batchId, int anno, int mese, string tipologia, string notaJson)
     : DapperBase, ICommand<IReadOnlyList<long>>
@@ -112,6 +113,8 @@ public sealed class InvioSapDettaglioPrimoInvioCommandPersistence(int batchId, i
            AND ft.MeseRiferimento = @Mese
            AND ft.FkTipologiaFattura = @TipologiaFattura
            AND ft.FatturaInviata = 0
+           AND ft.TotaleFattura > 0
+           AND ft.FkIdEnte <> '4a4149af-172e-4950-9cc8-63ccc9a6d865'
            AND NOT EXISTS (SELECT 1
                              FROM [cfg].[GestioneFatture] gf
                             WHERE gf.FkIdFattura = ft.IdFattura

@@ -36,7 +36,7 @@ public class InvioSapVistaIntegrationTests
                 "Semestre,FaseFatturazione,DataUltimaGenerazione,NomeFile,NoteInvio"));
             Assert.That(Colonne(InvioSapTestData.VistaReinviate), Is.EqualTo(
                 "IdFattura,TipoDocumento,TipologiaFattura,IdEnte,RagioneSociale,DataFattura,TotaleFattura,AnnoRiferimento," +
-                "MeseRiferimento,Progressivo,ConteggioInvio,Note"));
+                "MeseRiferimento,Progressivo,NumeroDocStorno,Note"));
             Assert.That(Colonne(InvioSapTestData.VistaLock), Is.EqualTo("IdAzione,Azione,LockStartUTC,LockTimeoutUTC,BatchId"));
         });
     }
@@ -65,15 +65,23 @@ public class InvioSapVistaIntegrationTests
     }
 
     [Test]
-    public void C3_C13_Reinviate_ShouldContareSoloIBatchCompletati()
+    public void C3_C13_Reinviate_ShouldAvereUnaRigaPerInvioCompletato()
     {
-        var conteggio = InvioSapTestData.Scalar($"SELECT ConteggioInvio FROM {InvioSapTestData.VistaReinviate} WHERE IdFattura = 9502");
-        var note = InvioSapTestData.Scalar($"SELECT Note FROM {InvioSapTestData.VistaReinviate} WHERE IdFattura = 9502") as string;
+        // v1.2: una riga per invio COMPLETATO (9001 migrazione, 9004 re-invio); 9003 in ERRORE non compare.
+        var righe = InvioSapTestData.Lista<string>($@"SELECT CONCAT(ISNULL(CONVERT(varchar(10), DataFattura, 23), 'NULL'), '|',
+                ISNULL(CAST(Progressivo AS varchar), 'NULL'), '|', ISNULL(NumeroDocStorno, 'NULL'), '|', JSON_VALUE(Note, '$.Testo'))
+            FROM {InvioSapTestData.VistaReinviate} WHERE IdFattura = 9502 ORDER BY JSON_VALUE(Note, '$.Data')");
+        var note = InvioSapTestData.Lista<string>($"SELECT CAST(Note AS nvarchar(max)) FROM {InvioSapTestData.VistaReinviate} WHERE IdFattura = 9502");
         var migrata = InvioSapTestData.Scalar($"SELECT COUNT(*) FROM {InvioSapTestData.VistaReinviate} WHERE IdFattura = 9501");
         Assert.Multiple(() =>
         {
-            Assert.That(conteggio, Is.EqualTo(2), $"C13: 9001 e 9004 COMPLETATO; 9003 in ERRORE non conta, {Rif}");
-            Assert.That(Core.Entities.SEND.Fatture.InvioSap.InvioSapNota.ParseNoteInvio(note), Has.Count.EqualTo(3), $"C13: le note includono il batch in errore, {Rif}");
+            Assert.That(righe, Is.EqualTo(new[]
+            {
+                "NULL|NULL|NULL|Migrazione seed",
+                "2003-04-03|2|NC-2003-0002|Re-invio seed completato"
+            }), $"C13: 9001 e 9004 COMPLETATO, 9003 in ERRORE esclusa; i valori sono quelli dell'invio, {Rif}");
+            Assert.That(note.Select(n => Core.Entities.SEND.Fatture.InvioSap.InvioSapNota.ParseNoteInvio(n).Count), Is.All.EqualTo(1),
+                $"C13: Note e' la singola nota dell'invio, non piu' l'aggregato FOR JSON, {Rif}");
             Assert.That(migrata, Is.EqualTo(0), $"C3: una sola migrazione non e' un re-invio, {Rif}");
         });
     }
@@ -109,9 +117,27 @@ public class InvioSapVistaIntegrationTests
     }
 
     [Test]
-    public void C14_Griglia_ShouldIncludereLEntePagoPA()
+    public void C14_Griglia_ShouldIncludereLEnteFuoriAnagrafica()
     {
+        // La griglia non fa join con pfd.Enti, il dettaglio si': 9510 si conta ma non si vede. Il Genera segue la
+        // griglia, quindi la inserisce e i conteggi tornano.
         Assert.That(InvioSapTestData.Scalar($"SELECT NumeroFatture FROM {InvioSapTestData.VistaGriglia} WHERE Anno = 2003 AND Mese = 3 AND TipologiaFattura = 'ACCONTO'"),
-            Is.EqualTo(1), $"C14: la griglia non filtra l'ente PagoPA, {Rif}");
+            Is.EqualTo(1), $"C14: la griglia non filtra l'ente fuori anagrafica, {Rif}");
+    }
+
+    [Test]
+    public void C15_ImportoMinoreUgualeZeroEdEntePagoPA_ShouldEssereEsclusiDaGrigliaEDettaglio()
+    {
+        // Viste 1.1 (27/11/2026): 9511 (-10,00) e 9512 (ente PagoPA) sono nel rigo DA_INVIARE PRIMO SALDO 2003/2.
+        var griglia = InvioSapTestData.Scalar($@"SELECT NumeroFatture FROM {InvioSapTestData.VistaGriglia}
+            WHERE Anno = 2003 AND Mese = 2 AND TipologiaFattura = 'PRIMO SALDO' AND StatoFattura = 0");
+        var inTabella = InvioSapTestData.Scalar(@"SELECT COUNT(*) FROM pfd.FattureTestata
+            WHERE AnnoRiferimento = 2003 AND MeseRiferimento = 2 AND FkTipologiaFattura = 'PRIMO SALDO' AND FatturaInviata = 0");
+        Assert.Multiple(() =>
+        {
+            Assert.That(griglia, Is.EqualTo(2), $"C15: solo 9505 e 9506, {Rif}");
+            Assert.That(inTabella, Is.EqualTo(4), "In tabella sono 4: il Genera deve applicare gli stessi filtri della griglia.");
+            Assert.That(IdNelDettaglio().Intersect(InvioSapTestData.FattureEscluseDalleViste), Is.Empty, $"C15, {Rif}");
+        });
     }
 }

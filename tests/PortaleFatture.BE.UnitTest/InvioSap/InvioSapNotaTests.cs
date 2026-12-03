@@ -33,12 +33,40 @@ public class InvioSapNotaTests
     [TestCase("", TestName = "Aggregato_NonLeggibile_ShouldDareListaVuota_SenzaEccezioni(Aggregato: vuoto)")]
     [TestCase("   ", TestName = "Aggregato_NonLeggibile_ShouldDareListaVuota_SenzaEccezioni(Aggregato: spazi)")]
     [TestCase("[]", TestName = "Aggregato_NonLeggibile_ShouldDareListaVuota_SenzaEccezioni(Aggregato: array vuoto)")]
-    [TestCase("{\"Nota\":{}}", TestName = "Aggregato_NonLeggibile_ShouldDareListaVuota_SenzaEccezioni(Aggregato: oggetto, non array)")]
+    [TestCase("42", TestName = "Aggregato_NonLeggibile_ShouldDareListaVuota_SenzaEccezioni(Aggregato: numero, ne' array ne' oggetto)")]
+    [TestCase("\"testo\"", TestName = "Aggregato_NonLeggibile_ShouldDareListaVuota_SenzaEccezioni(Aggregato: stringa JSON)")]
     [TestCase("[{\"Nota\":", TestName = "Aggregato_NonLeggibile_ShouldDareListaVuota_SenzaEccezioni(Aggregato: troncato)")]
     [TestCase("non json", TestName = "Aggregato_NonLeggibile_ShouldDareListaVuota_SenzaEccezioni(Aggregato: testo)")]
     public void Aggregato_NonLeggibile_ShouldDareListaVuota_SenzaEccezioni(string? json)
     {
         Assert.That(InvioSapNota.ParseNoteInvio(json), Is.Empty);
+    }
+
+    /// <summary>
+    /// vwInvioSAPReportFattureReInviate v1.2 espone una riga per invio con la sola d.Nota: un oggetto, non l'aggregato.
+    /// Va letto come una nota sola, sia nella forma di DATA sia avvolto in "Nota".
+    /// </summary>
+    [TestCase("{\"Data\":\"2093-12-03T09:33:58.0548353\",\"Testo\":\"re-invio\",\"Azione\":\"GeneraJsonFatture\",\"DataFattura\":\"2093-12-03\"}", TestName = "NotaSingola_ShouldEssereLetta(forma della colonna)")]
+    [TestCase("{\"Nota\":{\"Data\":\"2093-12-03T09:33:58.0548353\",\"Testo\":\"re-invio\",\"Azione\":\"GeneraJsonFatture\",\"DataFattura\":\"2093-12-03\"}}", TestName = "NotaSingola_ShouldEssereLetta(avvolta in Nota)")]
+    public void NotaSingola_ShouldEssereLetta(string json)
+    {
+        var note = InvioSapNota.ParseNoteInvio(json);
+        Assert.Multiple(() =>
+        {
+            Assert.That(note, Has.Count.EqualTo(1));
+            Assert.That(note[0].Testo, Is.EqualTo("re-invio"));
+            Assert.That(note[0].Azione, Is.EqualTo("GeneraJsonFatture"));
+            Assert.That(note[0].DataFattura, Is.EqualTo(new DateOnly(2093, 12, 3)));
+            Assert.That(note[0].Data, Is.Not.Null);
+        });
+    }
+
+    [Test]
+    public void NotaSingola_ShouldFareIlGiroConToJson()
+    {
+        var originale = new InvioSapNota(new DateTime(2093, 12, 3, 9, 0, 0, DateTimeKind.Utc), "t", "GeneraJsonFatture", new DateOnly(2093, 12, 1));
+        var letta = InvioSapNota.ParseNoteInvio(originale.ToJson());
+        Assert.That(letta.Single() with { Data = originale.Data }, Is.EqualTo(originale), "Quello che il reinvia scrive, il report lo rilegge.");
     }
 
     [Test]
