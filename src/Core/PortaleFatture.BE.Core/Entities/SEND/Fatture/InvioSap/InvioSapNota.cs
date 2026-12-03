@@ -50,8 +50,9 @@ public sealed record InvioSapNota(DateTime? Data, string? Testo, string? Azione,
     }
 
     /// <summary>
-    /// Legge l'aggregato delle viste. Non lancia mai: JSON nullo, vuoto o malformato danno una lista vuota,
-    /// un elemento illeggibile viene saltato, un campo mancante resta <c>null</c>.
+    /// Legge l'aggregato delle viste, oppure la singola nota di una riga (<c>vwInvioSAPReportFattureReInviate</c>
+    /// dalla 1.2 espone una riga per invio con la sola <c>d.Nota</c>). Non lancia mai: JSON nullo, vuoto o malformato
+    /// danno una lista vuota, un elemento illeggibile viene saltato, un campo mancante resta <c>null</c>.
     /// </summary>
     public static IReadOnlyList<InvioSapNota> ParseNoteInvio(string? json)
     {
@@ -59,6 +60,13 @@ public sealed record InvioSapNota(DateTime? Data, string? Testo, string? Azione,
         try
         {
             using var doc = JsonDocument.Parse(json);
+            if (doc.RootElement.ValueKind == JsonValueKind.Object)
+            {
+                var singola = doc.RootElement.TryGetProperty("Nota", out var interna) && interna.ValueKind == JsonValueKind.Object
+                    ? interna
+                    : doc.RootElement;
+                return [DaOggetto(singola)];
+            }
             if (doc.RootElement.ValueKind != JsonValueKind.Array) return [];
             var note = new List<InvioSapNota>();
             foreach (var elemento in doc.RootElement.EnumerateArray())

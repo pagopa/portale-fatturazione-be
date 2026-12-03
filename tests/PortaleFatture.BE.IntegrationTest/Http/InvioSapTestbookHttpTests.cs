@@ -267,7 +267,7 @@ public class InvioSapTestbookHttpTests
         {
             Assert.That(conFiltro.StatusCode, Is.EqualTo(HttpStatusCode.OK));
             Assert.That(conFiltro.Content.Headers.ContentDisposition?.FileName?.Trim('"'), Does.StartWith("InvioSAP_Reinviate_2003_").And.EndWith(".xlsx"));
-            Assert.That(righe.Skip(1).Select(r => r[0]), Is.EqualTo(new[] { "9502" }), "9503 e 9501 sono state inviate una volta sola");
+            Assert.That(righe.Skip(1).Select(r => r[0]), Is.EqualTo(new[] { "9502", "9502" }), "9502: una riga per invio; 9503 e 9501 sono state inviate una volta sola");
             Assert.That(altroMese.StatusCode, Is.EqualTo(HttpStatusCode.NotFound), "nessuna re-inviata a febbraio");
         });
     }
@@ -462,7 +462,7 @@ public class InvioSapTestbookHttpTests
     }
 
     /// <summary>
-    /// T33 — Date Invio: una fattura inviata ha l'elenco degli invii con data e nota (9502: tre);
+    /// T33 — Date Invio: una fattura inviata ha l'elenco degli invii completati con data e nota (9502: due);
     /// una fattura mai inviata non ne ha.
     /// </summary>
     [Test]
@@ -474,8 +474,8 @@ public class InvioSapTestbookHttpTests
 
         Assert.Multiple(() =>
         {
-            Assert.That(inviata.GetProperty("numeroInvii").GetInt32(), Is.EqualTo(3));
-            Assert.That(storico.Select(s => s.GetProperty("nInvio").GetInt32()), Is.EqualTo(new[] { 1, 2, 3 }));
+            Assert.That(inviata.GetProperty("numeroInvii").GetInt32(), Is.EqualTo(2), "Vista 1.4: il batch 9003 in errore non conta.");
+            Assert.That(storico.Select(s => s.GetProperty("nInvio").GetInt32()), Is.EqualTo(new[] { 1, 2 }));
             Assert.That(storico[0].GetProperty("testo").GetString(), Is.EqualTo("Migrazione seed"), "nota");
             Assert.That(storico.Select(s => s.GetProperty("data").ValueKind), Has.Some.EqualTo(JsonValueKind.String), "data e ora dell'invio");
             Assert.That(maiInviate.Select(f => f.GetProperty("numeroInvii").GetInt32()), Is.All.EqualTo(0));

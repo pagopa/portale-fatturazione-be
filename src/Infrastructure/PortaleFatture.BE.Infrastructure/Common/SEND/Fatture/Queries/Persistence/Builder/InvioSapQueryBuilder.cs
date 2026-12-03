@@ -85,10 +85,12 @@ internal static class InvioSapQueryBuilder
 
     public const string SelectReinviate = @"
         SELECT IdFattura, TipoDocumento, TipologiaFattura, IdEnte, RagioneSociale, DataFattura, TotaleFattura,
-               AnnoRiferimento, MeseRiferimento, Progressivo, ConteggioInvio, Note
+               AnnoRiferimento, MeseRiferimento, Progressivo, NumeroDocStorno, Note
           FROM [be].[vwInvioSAPReportFattureReInviate]";
 
-    public const string OrderByReinviate = " ORDER BY AnnoRiferimento, MeseRiferimento, TipologiaFattura, RagioneSociale, IdFattura";
+    // v1.2: una riga per invio. Gli invii della stessa fattura vanno in ordine di data della nota: le due forme della
+    // data (C7, con spazio o ISO) iniziano entrambe con AAAA-MM-GG, quindi l'ordine testuale tiene.
+    public const string OrderByReinviate = " ORDER BY AnnoRiferimento, MeseRiferimento, TipologiaFattura, RagioneSociale, IdFattura, JSON_VALUE(Note, '$.Data'), Progressivo";
 
     public const string SelectLock = @"
         SELECT IdAzione, Azione, LockStartUTC, LockTimeoutUTC, BatchId

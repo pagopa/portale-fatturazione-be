@@ -49,7 +49,11 @@ public sealed class InvioSapDettaglioListDto
     public int Count { get; set; }
 }
 
-/// <summary>Riga di <c>be.vwInvioSAPReportFattureReInviate</c>: fatture con piu' di un batch COMPLETATO.</summary>
+/// <summary>
+/// Riga di <c>be.vwInvioSAPReportFattureReInviate</c> (v1.2): una riga per ogni invio COMPLETATO delle fatture con piu'
+/// di un invio COMPLETATO. <c>DataFattura</c>, <c>Progressivo</c>, <c>NumeroDocStorno</c> e <c>Note</c> sono quelli
+/// dell'invio (<c>pfw.DettaglioInvioSAP</c>): <c>DataFattura</c> e' NULL nel primo invio, che non la scrive.
+/// </summary>
 public sealed class InvioSapReinviataDto
 {
     public long IdFattura { get; set; }
@@ -57,12 +61,12 @@ public sealed class InvioSapReinviataDto
     public string? TipologiaFattura { get; set; }
     public string? IdEnte { get; set; }
     public string? RagioneSociale { get; set; }
-    public DateTime DataFattura { get; set; }
+    public DateTime? DataFattura { get; set; }
     public decimal TotaleFattura { get; set; }
     public int AnnoRiferimento { get; set; }
     public int MeseRiferimento { get; set; }
     public long? Progressivo { get; set; }
-    public int ConteggioInvio { get; set; }
+    public string? NumeroDocStorno { get; set; }
     public string? Note { get; set; }
 }
 
@@ -121,7 +125,7 @@ public sealed class InvioSapGrigliaExcelDto
     };
 }
 
-/// <summary>Foglio "Fatture re-inviate": una riga per fattura, note in testo semplice.</summary>
+/// <summary>Foglio "Fatture re-inviate": una riga per invio, N. Doc. Storno prima delle note, note in testo semplice.</summary>
 public sealed class InvioSapReinviataExcelDto
 {
     [HeaderAttributev2(caption: "Id Fattura", Order = 1)]
@@ -154,8 +158,8 @@ public sealed class InvioSapReinviataExcelDto
     [HeaderAttributev2(caption: "Mese", Order = 10)]
     public string? MeseRiferimento { get; set; }
 
-    [HeaderAttributev2(caption: "Numero Invii", Order = 11)]
-    public int ConteggioInvio { get; set; }
+    [HeaderAttributev2(caption: "N. Doc. Storno", Order = 11)]
+    public string? NumeroDocStorno { get; set; }
 
     [HeaderAttributev2(caption: "Note", Order = 12)]
     public string? Note { get; set; }
@@ -168,11 +172,11 @@ public sealed class InvioSapReinviataExcelDto
         TipologiaFattura = riga.TipologiaFattura,
         IdEnte = riga.IdEnte,
         RagioneSociale = riga.RagioneSociale,
-        DataFattura = riga.DataFattura.ToString("dd/MM/yyyy"),
+        DataFattura = riga.DataFattura?.ToString("dd/MM/yyyy"),
         TotaleFattura = riga.TotaleFattura,
         AnnoRiferimento = riga.AnnoRiferimento,
         MeseRiferimento = riga.MeseRiferimento.GetMonth(),
-        ConteggioInvio = riga.ConteggioInvio,
+        NumeroDocStorno = riga.NumeroDocStorno,
         Note = string.Join(Environment.NewLine, InvioSapNota.ParseNoteInvio(riga.Note)
             .Select(n => ($"{n.Data?.ItalianTime():dd/MM/yyyy HH:mm} {n.Testo}"
                 + (n.DataFattura is { } df ? $" (data fattura {df:dd/MM/yyyy})" : string.Empty)).Trim()))

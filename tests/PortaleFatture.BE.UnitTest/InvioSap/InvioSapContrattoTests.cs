@@ -224,8 +224,33 @@ public class InvioSapContrattoTests
         Assert.That(Intestazioni<InvioSapReinviataExcelDto>(), Is.EqualTo(new[]
         {
             "Id Fattura", "Progressivo", "Tipo Documento", "Tipologia Fattura", "Id Ente", "Ragione Sociale",
-            "Data Fattura", "Totale Fattura", "Anno", "Mese", "Numero Invii", "Note"
+            "Data Fattura", "Totale Fattura", "Anno", "Mese", "N. Doc. Storno", "Note"
         }));
+    }
+
+    /// <summary>Vista v1.2: una riga per invio, con la singola nota e lo storno di quell'invio (dati come in UAT il 03/12/2026).</summary>
+    [Test]
+    public void ExcelReinviate_UnaRigaPerInvio_ShouldMostrareStornoNotaEDataDelReinvio()
+    {
+        var reinvio = InvioSapReinviataExcelDto.Da(new InvioSapReinviataDto
+        {
+            IdFattura = 601041, DataFattura = new DateTime(2093, 12, 3), MeseRiferimento = 1, Progressivo = 2601068627, NumeroDocStorno = "1234567890",
+            Note = "{\"Data\":\"2093-12-03T09:33:58.0548353\",\"Testo\":\"re-invio\",\"Azione\":\"GeneraJsonFatture\",\"DataFattura\":\"2093-12-03\"}"
+        });
+        var primoInvio = InvioSapReinviataExcelDto.Da(new InvioSapReinviataDto
+        {
+            IdFattura = 601041, DataFattura = null, MeseRiferimento = 1, Progressivo = null, NumeroDocStorno = null,
+            Note = "{\"Data\":\"2093-11-10T16:32:24.2231986\",\"Testo\":\"MIGRAZIONE\",\"Azione\":\"GeneraJson\"}"
+        });
+        Assert.Multiple(() =>
+        {
+            Assert.That(reinvio.NumeroDocStorno, Is.EqualTo("1234567890"));
+            Assert.That(reinvio.DataFattura, Is.EqualTo("03/12/2093"));
+            Assert.That(reinvio.Note, Is.EqualTo("03/12/2093 10:33 re-invio (data fattura 03/12/2093)"));
+            Assert.That(primoInvio.DataFattura, Is.Null, "Il primo invio non ha data fattura: cella vuota, non 01/01/0001.");
+            Assert.That(primoInvio.NumeroDocStorno, Is.Null);
+            Assert.That(primoInvio.Note, Is.EqualTo("10/11/2093 17:32 MIGRAZIONE"));
+        });
     }
 
     [Test]
@@ -233,7 +258,7 @@ public class InvioSapContrattoTests
     {
         var riga = InvioSapReinviataExcelDto.Da(new InvioSapReinviataDto
         {
-            IdFattura = 9502, DataFattura = new DateTime(2093, 2, 10), MeseRiferimento = 1, ConteggioInvio = 2,
+            IdFattura = 9502, DataFattura = new DateTime(2093, 2, 10), MeseRiferimento = 1,
             Note = "[{\"Nota\":{\"Data\":\"2093-03-01 09:00:00.147\",\"Testo\":\"Uno\"}},{\"Nota\":{\"Testo\":\"Due\"}}]"
         });
         Assert.Multiple(() =>
