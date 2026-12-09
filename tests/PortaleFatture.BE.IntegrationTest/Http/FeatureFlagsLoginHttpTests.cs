@@ -72,14 +72,15 @@ public class FeatureFlagsLoginHttpTests
     private static List<string> Features(JsonElement profilo)
         => profilo.GetProperty("features").EnumerateArray().Select(f => f.GetString()!).ToList();
 
-    [Test]
-    public async Task V2_TuttiAccesi_TreProfili_ConTutteLeFeature()
+    [Test, Category("RTP")]
+    public async Task V2_TuttiAccesi_QuattroProfili_ConTutteLeFeature()
     {
         var profili = await Login(FeatureFlags.Tutti, LoginV2);
 
         Assert.Multiple(() =>
         {
-            Assert.That(Prodotti(profili), Is.EqualTo(new[] { ProductRoles.pagoPA, ProductRoles.SEND, ProductRoles.AppIO }));
+            Assert.That(Prodotti(profili),
+                Is.EqualTo(new[] { ProductRoles.pagoPA, ProductRoles.SEND, ProductRoles.AppIO, ProductRoles.PagoPARtp }));
             foreach (var profilo in profili.EnumerateArray())
                 Assert.That(Features(profilo), Is.EqualTo(FeatureFlags.Tutti), "campo JSON 'features' in camelCase");
         });
@@ -121,6 +122,26 @@ public class FeatureFlagsLoginHttpTests
             Assert.That(Prodotti(profili), Does.Contain(ProductRoles.AppIO));
             Assert.That(Features(profili[0]), Is.EqualTo(new[] { FeatureFlags.AppIO }));
         });
+    }
+
+    [Test, Category("RTP")]
+    public async Task V2_SoloRTPAcceso_ProfiloRTPInCoda_SenzaAppIO()
+    {
+        var profili = await Login([FeatureFlags.RTP], LoginV2);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(Prodotti(profili), Is.EqualTo(new[] { ProductRoles.pagoPA, ProductRoles.SEND, ProductRoles.PagoPARtp }));
+            Assert.That(Features(profili[0]), Is.EqualTo(new[] { FeatureFlags.RTP }));
+        });
+    }
+
+    [Test, Category("RTP")]
+    public async Task V2_SoloRTPSpento_SenzaProfiloRTP()
+    {
+        var profili = await Login(FeatureFlags.Tutti.Where(f => f != FeatureFlags.RTP).ToArray(), LoginV2);
+
+        Assert.That(Prodotti(profili), Is.EqualTo(new[] { ProductRoles.pagoPA, ProductRoles.SEND, ProductRoles.AppIO }));
     }
 
     [Test]

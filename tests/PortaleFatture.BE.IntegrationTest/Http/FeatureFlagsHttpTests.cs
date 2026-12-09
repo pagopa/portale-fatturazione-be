@@ -126,6 +126,7 @@ public class FeatureFlagsHttpTests
 
     private static bool SottoFlag(string rotta)
         => rotta.Contains(" /api/appio/")
+        || rotta.Contains(" /api/rtp/")
         || rotta.Contains(" /api/fatture/invio-sap")
         || rotta.Contains(" /api/fatture/invio/")
         || rotta.Contains(" /api/fatture/resetta/pipeline");
@@ -144,8 +145,10 @@ public class FeatureFlagsHttpTests
             Assert.That(spente, Is.SubsetOf(accese), "spegnere un flag non deve aggiungere rotte");
             Assert.That(mancanti, Has.All.Matches<string>(SottoFlag), "con i flag spenti manca una rotta che non e' sotto flag");
             Assert.That(accese.Where(SottoFlag), Is.SubsetOf(mancanti), "una rotta sotto flag e' registrata anche con il flag spento");
-            Assert.That(mancanti, Has.Count.EqualTo(11 + 6 + accese.Count(r => r.Contains(" /api/appio/"))),
-                "11 rotte Invio a SAP (dall'11/11/2026 anche anni, mesi e tipologie; dal 17/11/2026 reinvia), 6 legacy e tutte quelle APP IO");
+            Assert.That(mancanti, Has.Count.EqualTo(11 + 6
+                    + accese.Count(r => r.Contains(" /api/appio/"))
+                    + accese.Count(r => r.Contains(" /api/rtp/"))),
+                "11 rotte Invio a SAP (dall'11/11/2026 anche anni, mesi e tipologie; dal 17/11/2026 reinvia), 6 legacy e tutte quelle APP IO e RTP");
         });
     }
 
@@ -191,6 +194,7 @@ public class FeatureFlagsHttpTests
         [FeatureFlags.AppIO] = r => r.Contains(" /api/appio/"),
         [FeatureFlags.InvioSap] = r => r.Contains(" /api/fatture/invio-sap"),
         [FeatureFlags.InvioSapLegacy] = r => r.Contains(" /api/fatture/invio/") || r.Contains(" /api/fatture/resetta/pipeline"),
+        [FeatureFlags.RTP] = r => r.Contains(" /api/rtp/"),
     };
 
     [TestCaseSource(typeof(FeatureFlags), nameof(FeatureFlags.Tutti))]
@@ -200,6 +204,11 @@ public class FeatureFlagsHttpTests
         factory.CreateClient().Dispose();
         var sottoFlag = Rotte(factory).Where(SottoFlag).ToList();
         var attese = Rotte(_accese).Where(RotteDelFlag[flag]).ToList();
+
+        // PF-1040: il flag RTP esiste dal passo 1 (profilo nel login), le rotte api/rtp/* arrivano dal passo 2.
+        // Test giallo finche' non c'e' il primo modulo RTP: poi questa riga va tolta.
+        if (flag == FeatureFlags.RTP && attese.Count == 0)
+            Assert.Ignore("PF-1040: nessuna rotta api/rtp/* ancora registrata (arrivano dal passo 2)");
 
         Assert.Multiple(() =>
         {

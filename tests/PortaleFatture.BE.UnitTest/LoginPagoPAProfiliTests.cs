@@ -33,7 +33,7 @@ public class LoginPagoPAProfiliTests
         Email = "admin@test.invalid"
     };
 
-    private static readonly List<string> TutteAccese = [FeatureFlags.AppIO, FeatureFlags.InvioSap, FeatureFlags.InvioSapLegacy];
+    private static readonly List<string> TutteAccese = [.. FeatureFlags.Tutti];
 
     private List<ProfileInfo> Login(List<string>? featureAccese = null) => AuthPagoPA().MapperPagoPAProfili(
         new IdentityUsersService(),
@@ -41,19 +41,25 @@ public class LoginPagoPAProfiliTests
         _encryption,
         featureAccese ?? TutteAccese);
 
-    [Test]
-    public void MapperPagoPAProfili_ShouldRestituire_TreProfili_NellOrdine_PagoPA_SEND_AppIO()
+    [Test, Category("RTP")]
+    public void MapperPagoPAProfili_ShouldRestituire_QuattroProfili_NellOrdine_PagoPA_SEND_AppIO_RTP()
     {
         var prodotti = Login().Select(p => p.Prodotto);
 
-        Assert.That(prodotti, Is.EqualTo(new[] { ProductRoles.pagoPA, ProductRoles.SEND, ProductRoles.AppIO }),
-            "l'ordine storico (pagoPA, SEND) va preservato: APP IO si aggiunge in coda");
+        Assert.That(prodotti, Is.EqualTo(new[] { ProductRoles.pagoPA, ProductRoles.SEND, ProductRoles.AppIO, ProductRoles.PagoPARtp }),
+            "l'ordine storico (pagoPA, SEND) va preservato: APP IO e poi RTP si aggiungono in coda");
     }
 
     [Test]
     public void AppIO_ShouldAvere_CodiceProdottoSelfCare()
     {
         Assert.That(ProductRoles.AppIO, Is.EqualTo("prod-appio"));
+    }
+
+    [Test, Category("RTP")]
+    public void PagoPARtp_ShouldAvere_CodiceProdotto()
+    {
+        Assert.That(ProductRoles.PagoPARtp, Is.EqualTo("prod-pagopa-rtp"));
     }
 
     [Test]
@@ -109,6 +115,23 @@ public class LoginPagoPAProfiliTests
 
         Assert.That(prodotti, Is.EqualTo(new[] { ProductRoles.pagoPA, ProductRoles.SEND }),
             "con APP IO spento il FE non deve poter scegliere un prodotto le cui rotte rispondono 404");
+    }
+
+    [Test, Category("RTP")]
+    public void MapperPagoPAProfili_FlagRTPSpento_ShouldNonEmettere_IlProfiloRTP()
+    {
+        var prodotti = Login([FeatureFlags.AppIO, FeatureFlags.InvioSap, FeatureFlags.InvioSapLegacy]).Select(p => p.Prodotto);
+
+        Assert.That(prodotti, Is.EqualTo(new[] { ProductRoles.pagoPA, ProductRoles.SEND, ProductRoles.AppIO }),
+            "con RTP spento il FE non deve poter scegliere un prodotto le cui rotte rispondono 404");
+    }
+
+    [Test, Category("RTP")]
+    public void MapperPagoPAProfili_SoloRTPAcceso_ShouldEmettere_RTPSenzaAppIO()
+    {
+        var prodotti = Login([FeatureFlags.RTP]).Select(p => p.Prodotto);
+
+        Assert.That(prodotti, Is.EqualTo(new[] { ProductRoles.pagoPA, ProductRoles.SEND, ProductRoles.PagoPARtp }));
     }
 
     [Test]

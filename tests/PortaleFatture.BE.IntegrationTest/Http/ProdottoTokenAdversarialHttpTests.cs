@@ -34,7 +34,7 @@ public class ProdottoTokenAdversarialHttpTests
     // auth e nonce possono asserire un 200 con dati invece di un generico "non rifiutato".
     private const string Body = """{ "cancellata": false, "anno": 2026, "mese": 2 }""";
 
-    private static readonly string[] Prodotti = [ProductRoles.pagoPA, ProductRoles.SEND, ProductRoles.AppIO];
+    private static readonly string[] Prodotti = [ProductRoles.pagoPA, ProductRoles.SEND, ProductRoles.AppIO, ProductRoles.PagoPARtp];
 
     private JwtApiTestFactory _factory;
 
@@ -65,7 +65,9 @@ public class ProdottoTokenAdversarialHttpTests
         from t in Prodotti
         from n in Prodotti
         where t != n
-        select new TestCaseData(t, n);
+        select t == ProductRoles.PagoPARtp || n == ProductRoles.PagoPARtp
+            ? new TestCaseData(t, n).SetCategory("RTP")
+            : new TestCaseData(t, n);
 
     [TestCaseSource(nameof(CoppieDiverse))]
     public async Task NonceDiAltroProdotto_ShouldReturn419(string prodottoToken, string prodottoNonce)
@@ -83,6 +85,7 @@ public class ProdottoTokenAdversarialHttpTests
     [TestCase(ProductRoles.pagoPA)]
     [TestCase(ProductRoles.SEND)]
     [TestCase(ProductRoles.AppIO)]
+    [TestCase(ProductRoles.PagoPARtp, Category = "RTP")] // le rotte pagoPA restano aperte al profilo RTP: la chiusura vale solo per api/rtp/* (D9)
     public async Task NonceDelloStessoProdotto_ShouldReturn200_ConDati(string prodotto)
     {
         var resp = await PostAdmin(prodotto, prodotto);
