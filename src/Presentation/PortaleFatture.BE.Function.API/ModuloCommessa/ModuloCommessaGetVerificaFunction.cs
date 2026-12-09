@@ -37,6 +37,7 @@ public class ModuloCommessaGetVerificaFunction(ILoggerFactory loggerFactory)
         var modulo = await mediator.Send(new DatiModuloCommessaPrevisionaleQueryGetByAnno(authInfo)
         {
             AnnoValidita = null,
+            RecuperaRegioni = false,
         });
 
         if (modulo.IsNullNotAny())

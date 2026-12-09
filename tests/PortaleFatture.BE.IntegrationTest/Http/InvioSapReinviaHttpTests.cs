@@ -48,10 +48,18 @@ public class InvioSapReinviaHttpTests
 
     private sealed record F(long? idFattura, string? nota, string? numeroDocumentoStorno);
 
+    /// <summary>Data fattura del body (v2.11): una per chiamata, finisce nella nota di ogni fattura.</summary>
+    private const string DataFatturaDefault = "2003-02-15";
+
     private static string Body(params F[] fatture) => Body(Anno, Mese, Tipologia, fatture);
 
     private static string Body(int anno, int mese, string tipologia, params F[] fatture) =>
-        JsonSerializer.Serialize(new { anno, mese, tipologiaFattura = tipologia, fatture }, Web);
+        BodyConData(anno, mese, tipologia, DataFatturaDefault, fatture);
+
+    private static string BodyConData(string? dataFattura, params F[] fatture) => BodyConData(Anno, Mese, Tipologia, dataFattura, fatture);
+
+    private static string BodyConData(int anno, int mese, string tipologia, string? dataFattura, params F[] fatture) =>
+        JsonSerializer.Serialize(new { anno, mese, tipologiaFattura = tipologia, dataFattura, fatture }, Web);
 
     private static readonly F[] DueFatture =
     [
@@ -73,8 +81,11 @@ public class InvioSapReinviaHttpTests
         });
     }
 
+    // DataFatturaPrecedente, ProgressivoPrecedente e Progressivo (DDL di DATA del 01/12/2026 12:09) non li scrive il BE.
+    private static int ColonneDiDataValorizzate(int batchId) => Convert.ToInt32(InvioSapTestData.Scalar($"SELECT COUNT(*) FROM {InvioSapTestData.Dettaglio} WHERE FkBatchId = @b AND (DataFatturaPrecedente IS NOT NULL OR ProgressivoPrecedente IS NOT NULL OR Progressivo IS NOT NULL)", ("@b", batchId)));
+
     private static List<string> RigheDettaglio(int batchId) => InvioSapTestData.Lista<string>($@"
-        SELECT CONCAT(FkIdFattura, ':', FkStatoPrecedente, '>', FkStato, ':', NumeroDocStorno, ':', JSON_VALUE(CAST(Nota AS nvarchar(max)), '$.Testo'))
+        SELECT CONCAT(FkIdFattura, ':', FkStatoPrecedente, '>', FkStato, ':', NumeroDocStorno, ':', JSON_VALUE(CAST(Nota AS nvarchar(max)), '$.Testo'), ':', JSON_VALUE(CAST(Nota AS nvarchar(max)), '$.DataFattura'), ':', CONVERT(char(10), DataFattura, 23))
           FROM {InvioSapTestData.Dettaglio} WHERE FkBatchId = @b ORDER BY FkIdFattura", ("@b", batchId));
 
     // =============================================================================================
@@ -99,11 +110,12 @@ public class InvioSapReinviaHttpTests
             Assert.That(corpo.GetProperty("idFatture").EnumerateArray().Select(e => e.GetInt64()), Is.EqualTo(InvioSapTestData.FattureRigoInviate));
             Assert.That(RigheDettaglio(batchId), Is.EqualTo(new[]
             {
-                "9502:5>5:NC-2003-0102:Nota della 9502",
-                "9503:5>5:NC-2003-0103:Nota della 9503"
-            }), "Ogni riga ha il suo storno e la sua nota.");
+                "9502:5>5:NC-2003-0102:Nota della 9502:2003-02-15:2003-02-15",
+                "9503:5>5:NC-2003-0103:Nota della 9503:2003-02-15:2003-02-15"
+            }), "Ogni riga ha il suo storno e la sua nota; la data fattura del body e' su tutte, nella nota e nella colonna DataFattura.");
             Assert.That(InvioSapTestData.Scalar($"SELECT COUNT(*) FROM {InvioSapTestData.Dettaglio} WHERE FkBatchId = @b AND JSON_VALUE(CAST(Nota AS nvarchar(max)), '$.Azione') = 'GeneraJsonFatture' AND JSON_VALUE(CAST(Nota AS nvarchar(max)), '$.Data') IS NOT NULL", ("@b", batchId)),
-                Is.EqualTo(2), "La nota e' nel formato di DATA {Data, Testo, Azione}.");
+                Is.EqualTo(2), "La nota e' nel formato di DATA {Data, Testo, Azione}, piu' DataFattura.");
+            Assert.That(ColonneDiDataValorizzate(batchId), Is.EqualTo(0), "DataFatturaPrecedente, ProgressivoPrecedente e Progressivo restano NULL: non li scrive il BE.");
             Assert.That(InvioSapTestData.FatturaInviata(9502), Is.Null);
             Assert.That(InvioSapTestData.FatturaInviata(9503), Is.Null);
             Assert.That(InvioSapTestData.FatturaInviata(InvioSapTestData.FatturaMigrataUnaVolta), Is.True, "Inviata ma non scelta: non toccata.");
@@ -120,6 +132,7 @@ public class InvioSapReinviaHttpTests
             var richiesta = FakeSynapseService.Instance.RichiesteGenerazione.Single();
             Assert.That(richiesta.BatchId, Is.EqualTo(batchId));
             Assert.That(richiesta.Parametri![0].MesiDaFatturare, Is.EqualTo(new[] { "200301" }));
+            Assert.That(richiesta.DataFattura, Is.EqualTo(DataFatturaDefault), "createRun riceve la data fattura accanto a BatchId e MessageId.");
         });
 
         var dopo = InvioSapTestData.FotografiaTabelle(prima.MaxMessaggio, InvioSapTestData.FattureRigoInviate);
@@ -168,7 +181,7 @@ public class InvioSapReinviaHttpTests
     {
         InvioSapTestData.RilasciaLockComeData();
         var batchId = (await Json(await Reinvia(Body(new F(9502, "  nota  ", "  NC-1  "))))).GetProperty("batchId").GetInt32();
-        Assert.That(RigheDettaglio(batchId), Is.EqualTo(new[] { "9502:5>5:NC-1:nota" }));
+        Assert.That(RigheDettaglio(batchId), Is.EqualTo(new[] { $"9502:5>5:NC-1:nota:{DataFatturaDefault}:{DataFatturaDefault}" }));
     }
 
     [Test]
@@ -180,8 +193,20 @@ public class InvioSapReinviaHttpTests
         Assert.That(InvioSapTestData.Scalar($"SELECT LEN(JSON_VALUE(CAST(Nota AS nvarchar(max)), '$.Testo')) FROM {InvioSapTestData.Dettaglio} WHERE FkBatchId = @b", ("@b", batchId)), Is.EqualTo(2000));
     }
 
+    [TestCase("2003-02-15T00:00:00", TestName = "Reinvio_DataFatturaConOra_ShouldScrivereSoloIlGiorno(mezzanotte)")]
+    [TestCase("2003-02-15T23:59:59", TestName = "Reinvio_DataFatturaConOra_ShouldScrivereSoloIlGiorno(fine giornata)")]
+    [TestCase("2003-02-15T10:30:00Z", TestName = "Reinvio_DataFatturaConOra_ShouldScrivereSoloIlGiorno(UTC)")]
+    public async Task Reinvio_DataFatturaConOra_ShouldScrivereSoloIlGiorno(string dataFattura)
+    {
+        InvioSapTestData.RilasciaLockComeData();
+        var batchId = (await Json(await Reinvia(BodyConData(dataFattura, new F(9502, "nota", "NC-1"))))).GetProperty("batchId").GetInt32();
+        Assert.That(RigheDettaglio(batchId), Is.EqualTo(new[] { "9502:5>5:NC-1:nota:2003-02-15:2003-02-15" }));
+        Assert.That(InvioSapTestData.Lista<string>($"SELECT CONVERT(char(27), DataFattura, 121) FROM {InvioSapTestData.Dettaglio} WHERE FkBatchId = @b", ("@b", batchId)),
+            Is.EqualTo(new[] { "2003-02-15 00:00:00.0000000" }), "La colonna e' datetime2 (DDL di DATA): il BE scrive il giorno a mezzanotte, mai l'ora del body.");
+    }
+
     [Test]
-    public async Task DopoLaChiusuraDiData_ShouldVedersiNelDettaglioLaNotaDiOgniFattura()
+    public async Task DopoLaChiusuraDiData_ShouldVedersiNelDettaglioNotaEDataFatturaDiOgniFattura()
     {
         InvioSapTestData.RilasciaLockComeData();
         var batchId = (await Json(await Reinvia(Body(DueFatture)))).GetProperty("batchId").GetInt32();
@@ -189,14 +214,18 @@ public class InvioSapReinviaHttpTests
 
         var dettaglio = await Json(await Post(_factory, InvioSapTestData.RottaDettaglio,
             """{ "annoRiferimento": 2003, "meseRiferimento": 1, "tipologiaFattura": "PRIMO SALDO", "statoInvio": "INVIATE" }"""));
-        var ultime = dettaglio.GetProperty("fatture").EnumerateArray()
+        var storici = dettaglio.GetProperty("fatture").EnumerateArray()
             .Where(f => f.GetProperty("idFattura").GetInt64() is 9502 or 9503)
-            .ToDictionary(f => f.GetProperty("idFattura").GetInt64(), f => f.GetProperty("storicoInvii").EnumerateArray().Last().GetProperty("testo").GetString());
+            .ToDictionary(f => f.GetProperty("idFattura").GetInt64(), f => f.GetProperty("storicoInvii").EnumerateArray().ToList());
+        static string? Campo(JsonElement e, string nome) => e.GetProperty(nome).ValueKind == JsonValueKind.Null ? null : e.GetProperty(nome).GetString();
 
         Assert.Multiple(() =>
         {
-            Assert.That(ultime[9502], Is.EqualTo("Nota della 9502"));
-            Assert.That(ultime[9503], Is.EqualTo("Nota della 9503"));
+            Assert.That(Campo(storici[9502].Last(), "testo"), Is.EqualTo("Nota della 9502"));
+            Assert.That(Campo(storici[9503].Last(), "testo"), Is.EqualTo("Nota della 9503"));
+            Assert.That(Campo(storici[9502].Last(), "dataFattura"), Is.EqualTo(DataFatturaDefault));
+            Assert.That(Campo(storici[9503].Last(), "dataFattura"), Is.EqualTo(DataFatturaDefault));
+            Assert.That(Campo(storici[9502].First(), "dataFattura"), Is.Null, "Il primo invio (seed) non ha la data fattura.");
         });
     }
 
@@ -248,6 +277,11 @@ public class InvioSapReinviaHttpTests
     [TestCase("""{ "anno": 2003, "mese": 1, "tipologiaFattura": "PRIMO SALDO", "fatture": [ { "idFattura": 9502, "numeroDocumentoStorno": "s" }, { "idFattura": 9503, "nota": " ", "numeroDocumentoStorno": "s" } ] }""", "nota e' obbligatoria per ogni fattura (fatture: 9502, 9503)", TestName = "Reinvia400(nota assente o vuota)")]
     [TestCase("""{ "anno": 2003, "mese": 1, "tipologiaFattura": "PRIMO SALDO", "fatture": [ { "idFattura": 9502, "nota": "n" } ] }""", "storno e' obbligatorio per ogni fattura (fatture: 9502)", TestName = "Reinvia400(storno assente)")]
     [TestCase("""{ "anno": 2003, "mese": 1, "tipologiaFattura": "PRIMO SALDO", "fatture": [ { "idFattura": 9502, "nota": "a", "numeroDocumentoStorno": "s" }, { "idFattura": 9502, "nota": "b", "numeroDocumentoStorno": "t" } ] }""", "ripetute", TestName = "Reinvia400(id ripetuto)")]
+    [TestCase("""{ "anno": 2003, "mese": 1, "tipologiaFattura": "PRIMO SALDO", "fatture": [ { "idFattura": 9502, "nota": "n", "numeroDocumentoStorno": "s" } ] }""", "data fattura e' obbligatoria", TestName = "Reinvia400(data fattura assente)")]
+    [TestCase("""{ "anno": 2003, "mese": 1, "tipologiaFattura": "PRIMO SALDO", "dataFattura": null, "fatture": [ { "idFattura": 9502, "nota": "n", "numeroDocumentoStorno": "s" } ] }""", "data fattura e' obbligatoria", TestName = "Reinvia400(data fattura null)")]
+    [TestCase("""{ "anno": 2003, "mese": 1, "tipologiaFattura": "PRIMO SALDO", "fatture": [ { "idFattura": 9502, "nota": "n", "numeroDocumentoStorno": "s", "dataFattura": "2003-02-15" } ] }""", "data fattura e' obbligatoria", TestName = "Reinvia400(data fattura dentro la fattura e non nel body)")]
+    [TestCase("""{ "anno": 2003, "mese": 1, "tipologiaFattura": "PRIMO SALDO", "dataFattura": "2003-02-30", "fatture": [ { "idFattura": 9502, "nota": "n", "numeroDocumentoStorno": "s" } ] }""", "data fattura non e' valida", TestName = "Reinvia400(data fattura inesistente)")]
+    [TestCase("""{ "anno": 2003, "mese": 1, "tipologiaFattura": "PRIMO SALDO", "dataFattura": "15/02/2003", "fatture": [ { "idFattura": 9502, "nota": "n", "numeroDocumentoStorno": "s" } ] }""", "formato AAAA-MM-GG", TestName = "Reinvia400(data fattura in formato italiano)")]
     public async Task BodyNonValido_ShouldEssere400_SenzaScritture(string body, string frammento)
     {
         InvioSapTestData.RilasciaLockComeData();
@@ -286,6 +320,19 @@ public class InvioSapReinviaHttpTests
         // Come per tutta l'API (v. Genera_BodyMalformato_…_Caratterizzazione): il binding fallisce prima dell'handler.
         InvioSapTestData.RilasciaLockComeData();
         var resp = await Reinvia("""{ "anno": 2003, "mese": 1, "tipologiaFattura": "PRIMO SALDO", "fatture": [ { "idFattura": "abc", "nota": "n", "numeroDocumentoStorno": "s" } ] }""");
+        Assert.Multiple(() =>
+        {
+            Assert.That(resp.StatusCode, Is.EqualTo(HttpStatusCode.InternalServerError));
+            Assert.That(InvioSapTestData.BatchDeiTest(), Is.Empty);
+        });
+    }
+
+    [Test]
+    public async Task DataFatturaNonStringa_ShouldEssere500DelBinding_SenzaScritture_Caratterizzazione()
+    {
+        // Solo un valore che non e' una stringa JSON fallisce ancora nel binding, come l'id non numerico (F12).
+        InvioSapTestData.RilasciaLockComeData();
+        var resp = await Reinvia("""{ "anno": 2003, "mese": 1, "tipologiaFattura": "PRIMO SALDO", "dataFattura": 20030215, "fatture": [ { "idFattura": 9502, "nota": "n", "numeroDocumentoStorno": "s" } ] }""");
         Assert.Multiple(() =>
         {
             Assert.That(resp.StatusCode, Is.EqualTo(HttpStatusCode.InternalServerError));

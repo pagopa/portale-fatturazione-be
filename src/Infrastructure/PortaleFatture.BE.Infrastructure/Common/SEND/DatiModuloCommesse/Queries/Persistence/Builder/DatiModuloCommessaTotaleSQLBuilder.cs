@@ -6,6 +6,23 @@ namespace PortaleFatture.BE.Infrastructure.Common.SEND.DatiModuloCommesse.Querie
 
 public class DatiModuloCommessaTotaleSQLBuilder
 {
+    /// <summary>
+    /// Espressione SQL: il giorno <paramref name="giorno"/> del mese che precede <paramref name="anno"/>/<paramref name="mese"/>,
+    /// riportato all'ultimo giorno di quel mese se il mese è più corto (stessa regola di
+    /// <c>pfd.vConfigurazioneDatiModuloCommessa</c>).
+    ///
+    /// Sostituisce <c>DATEFROMPARTS(anno, mese - 1, giorno)</c>: il giorno arriva da
+    /// <c>cfg.FrameModuloCommessa.framelegale</c> del mese corrente e, se vale 29-31 (o 31 di default quando
+    /// manca il trattino), la data non esiste per i mesi corti e l'intera query falliva con
+    /// "Cannot construct data type date".
+    /// </summary>
+    private static string GiornoNelMesePrecedente(string anno, string mese, string giorno) => $@"(
+            SELECT DATEADD(DAY,
+                       CASE WHEN {giorno} > DAY(EOMONTH(mp.primo)) THEN DAY(EOMONTH(mp.primo)) ELSE {giorno} END - 1,
+                       mp.primo)
+            FROM (SELECT DATEADD(MONTH, -1, DATEFROMPARTS({anno}, {mese}, 1)) AS primo) mp
+        )";
+
     private static string WhereByAnno()
     {
         DatiModuloCommessaTotale? obj;
@@ -84,7 +101,7 @@ DateConstants AS (
         
         -- Parametri per il periodo modificabile dal frame della configurazione (default 1-19)
         COALESCE(
-            (SELECT 
+            (SELECT TOP 1 
                 CASE 
                     WHEN CHARINDEX('-', frame) > 0 THEN
                         CAST(LEFT(frame, CHARINDEX('-', frame) - 1) AS INT)
@@ -96,7 +113,7 @@ DateConstants AS (
             1
         ) AS GiornoInizio,
         COALESCE(
-            (SELECT 
+            (SELECT TOP 1 
                 CASE 
                     WHEN CHARINDEX('-', frame) > 0 THEN
                         CAST(RIGHT(frame, LEN(frame) - CHARINDEX('-', frame)) AS INT)
@@ -110,7 +127,7 @@ DateConstants AS (
         
         -- Parametri per framelegale (stessa logica di frame)
         COALESCE(
-            (SELECT 
+            (SELECT TOP 1 
                 CASE 
                     WHEN CHARINDEX('-', framelegale) > 0 THEN
                         CAST(RIGHT(framelegale, LEN(framelegale) - CHARINDEX('-', framelegale)) AS INT)
@@ -237,12 +254,7 @@ SELECT
     ) AS DataChiusura,
     -- DataChiusuraLegale usando framelegale
     COALESCE(cf.datavaliditalegale, 
-        CASE 
-            WHEN dt.MeseValidita = 1 THEN 
-                DATEFROMPARTS(dt.AnnoValidita - 1, 12, dc.GiornoFineLegale)
-            ELSE 
-                DATEFROMPARTS(dt.AnnoValidita, dt.MeseValidita - 1, dc.GiornoFineLegale)
-        END
+        {GiornoNelMesePrecedente("dt.AnnoValidita", "dt.MeseValidita", "dc.GiornoFineLegale")}
     ) AS DataChiusuraLegale,
     COALESCE(cf.Quarter, CONCAT(dt.AnnoValidita, '-', ql.QuarterSuffix)) AS Quarter,
     -- LOGICA AGGIORNATA: se oggi è oltre il frame, tutti i record diventano non modificabili tranne i FACOLTATIVI
@@ -297,7 +309,7 @@ DateConstants AS (
            
         -- Parametro per framelegale (per DataChiusuraLegale)
         COALESCE(
-            (SELECT 
+            (SELECT TOP 1 
                 CASE 
                     WHEN CHARINDEX('-', framelegale) > 0 THEN
                         CAST(RIGHT(framelegale, LEN(framelegale) - CHARINDEX('-', framelegale)) AS INT)
@@ -409,10 +421,7 @@ MesiTrimestreCompleto AS (
             WHEN m.Month = 1 THEN DATEFROMPARTS(dc.CurrentYear - 1, 12, 19)
             ELSE DATEFROMPARTS(dc.CurrentYear, m.Month - 1, 19)
         END AS datavalidita,
-        CASE 
-            WHEN m.Month = 1 THEN DATEFROMPARTS(dc.CurrentYear - 1, 12, dc.GiornoFineLegale)
-            ELSE DATEFROMPARTS(dc.CurrentYear, m.Month - 1, dc.GiornoFineLegale)
-        END AS datavaliditalegale
+        {GiornoNelMesePrecedente("dc.CurrentYear", "m.Month", "dc.GiornoFineLegale")} AS datavaliditalegale
     FROM DateConstants dc
     CROSS JOIN QuarterLookup ql
     CROSS JOIN (SELECT 1 AS Month UNION SELECT 2 UNION SELECT 3 UNION SELECT 4 UNION 
@@ -484,12 +493,7 @@ MesiMancanti AS (
             ELSE 
                 DATEFROMPARTS(@annofiltro, am.Month - 1, 19)
         END AS datavalidita,
-        CASE 
-            WHEN am.Month = 1 THEN 
-                DATEFROMPARTS(@annofiltro - 1, 12, (SELECT GiornoFineLegale FROM DateConstants))
-            ELSE 
-                DATEFROMPARTS(@annofiltro, am.Month - 1, (SELECT GiornoFineLegale FROM DateConstants))
-        END AS datavaliditalegale
+        {GiornoNelMesePrecedente("@annofiltro", "am.Month", "(SELECT GiornoFineLegale FROM DateConstants)")} AS datavaliditalegale
     FROM AllMonths am
     CROSS JOIN Categorie c
     CROSS APPLY DateConstants dc
@@ -543,12 +547,7 @@ SELECT
     ) AS DataChiusura,
     -- DataChiusuraLegale: riferimento legale (framelegale del mese precedente)
     COALESCE(cf.datavaliditalegale, 
-        CASE 
-            WHEN dt.MeseValidita = 1 THEN 
-                DATEFROMPARTS(dt.AnnoValidita - 1, 12, dc.GiornoFineLegale)
-            ELSE 
-                DATEFROMPARTS(dt.AnnoValidita, dt.MeseValidita - 1, dc.GiornoFineLegale)
-        END
+        {GiornoNelMesePrecedente("dt.AnnoValidita", "dt.MeseValidita", "dc.GiornoFineLegale")}
     ) AS DataChiusuraLegale,
     COALESCE(cf.Quarter, CONCAT(dt.AnnoValidita, '-', ql.QuarterSuffix)) AS Quarter,
     -- LOGICA CORRETTA: confronta data corrente con DataChiusura specifica del record

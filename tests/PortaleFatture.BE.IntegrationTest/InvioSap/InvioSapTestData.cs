@@ -54,7 +54,13 @@ public static class InvioSapTestData
     public static readonly long[] FattureRigoInviate = [9502, 9503];
     public const long FatturaMigrataUnaVolta = 9501;
     public const long FatturaVarSemestrale = 9504;
-    public const long FatturaEntePagoPA = 9510;
+    /// <summary>ACCONTO 2003/3 di un ente fuori da <c>pfd.Enti</c>: in griglia si', nel dettaglio no (C14).</summary>
+    public const long FatturaEnteFuoriAnagrafica = 9510;
+
+    /// <summary>Nel rigo DA_INVIARE ma escluse dalle viste 1.1 (C15): importo &lt;= 0 ed ente PagoPA.</summary>
+    public const long FatturaImportoNegativo = 9511;
+    public const long FatturaEntePagoPA = 9512;
+    public static readonly long[] FattureEscluseDalleViste = [FatturaImportoNegativo, FatturaEntePagoPA];
     public const string EntePagoPA = "4a4149af-172e-4950-9cc8-63ccc9a6d865";
 
     public const int BatchMigrazione = 9001;
@@ -66,7 +72,7 @@ public static class InvioSapTestData
     private static readonly (long id, bool? inviata)[] StatoSeed =
     [
         (9501, true), (9502, true), (9503, true), (9504, true), (9505, false),
-        (9506, false), (9507, true), (9508, null), (9509, false), (9510, false)
+        (9506, false), (9507, true), (9508, null), (9509, false), (9510, false), (9511, false), (9512, false)
     ];
 
     public static void SkipSeOggettiAssenti() =>

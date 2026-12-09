@@ -38,6 +38,7 @@ public class ModuloCommessaPrevisionaleGetObbligatoriFunction(ILoggerFactory log
         var modulo = await mediator.Send(new DatiModuloCommessaPrevisionaleQueryGetByAnno(authInfo)
         {
             AnnoValidita = null,
+            RegioniSoloObbligatori = true,
         });
 
         if (modulo.IsNullNotAny())

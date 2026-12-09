@@ -1,11 +1,14 @@
-
 /*
   Data creazione:        27/10/2026
-  Data ultima modifica:  10/11/2026
-  Descrizione:           Visualizza i gruppi delle fatture emesse nella pagina Invio a SAP, esclude le fatture in Gestione Fatture
+  Data ultima modifica:  27/11/2026
+  Descrizione:
+                         1.0 Visualizza i gruppi delle fatture emesse nella pagina Invio a SAP, esclude le fatture in Gestione Fatture
+                         1.1 Esclusione fatture con importo <= 0; esclusione fatture ente PagoPA
   Target utilizzo:       Pagina Invio a SAP
   Versione:              1.1
 */
+-- Copia della vista di UAT (script del 03/12/2026 12:35): unica differenza CREATE OR ALTER al posto di CREATE,
+-- perche' il seed deve poterla riapplicare.
 
 CREATE OR ALTER VIEW [be].[vwInvioSAPGriglia]
 AS
@@ -18,7 +21,10 @@ WITH cte_fattureEmesse AS (
         ,ft.MeseRiferimento            AS Mese
         ,ft.TotaleFattura            AS TotaleFattura
     FROM pfd.FattureTestata ft
-    WHERE NOT EXISTS (                                    -- Esclusione delle fatture presenti in Gestione Fatture
+    WHERE
+    ft.TotaleFattura > 0                                        -- Fatture con importo maggiore di zero
+    AND ft.FkIdEnte <> '4a4149af-172e-4950-9cc8-63ccc9a6d865'    -- esclusione fatture di PagoPa
+    AND NOT EXISTS (                                            -- Esclusione delle fatture presenti in Gestione Fatture
         SELECT 1
         FROM cfg.GestioneFatture gf
         WHERE gf.FkIdFattura = ft.IdFattura
@@ -35,5 +41,4 @@ SELECT
 FROM cte_fattureEmesse
 GROUP BY TipologiaFattura, StatoFattura, Anno, Mese
 
---WHERE ft.AnnoRiferimento = 2024 AND ft.MeseRiferimento = 2 AND FkTipologiaFattura = 'ANTICIPO'
 GO

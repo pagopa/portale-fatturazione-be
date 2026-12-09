@@ -120,6 +120,7 @@ public static class InvioSapExtensions
             Anno = request.Anno,
             Mese = request.Mese,
             TipologiaFattura = request.TipologiaFattura,
+            DataFattura = request.DataFattura,
             Fatture = request.Fatture?
                 .Select(f => f is null ? null : new InvioSapFatturaDaReinviare
                 {
@@ -171,7 +172,8 @@ public static class InvioSapExtensions
                     NInvio = i + 1,
                     Data = n.Data?.ItalianTime(),
                     Testo = n.Testo,
-                    Azione = n.Azione
+                    Azione = n.Azione,
+                    DataFattura = n.DataFattura
                 }).ToList()
             };
         }).ToList()

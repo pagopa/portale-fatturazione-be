@@ -146,7 +146,7 @@ public class InvioSapGeneraHttpTests
             Assert.That(corpo.GetProperty("idFatture").EnumerateArray().Select(e => e.GetInt64()), Is.EqualTo(InvioSapTestData.FattureRigoDaInviare));
             Assert.That(corpo.TryGetProperty("nomeFileJson", out _), Is.False, "Il nome lo scrive DATA.");
             Assert.That(righe, Is.EqualTo(new[] { "9505:4>5:-", "9506:4>5:-" }),
-                "Solo 9505 e 9506: escluse 9507 (inviata), 9508 (NULL) e 9509 (altra tipologia).");
+                "Solo 9505 e 9506: escluse 9507 (inviata), 9508 (NULL), 9509 (altra tipologia), 9511 (importo <= 0) e 9512 (ente PagoPA).");
         });
 
         // Registro, lock, nota, log, messaggio.
@@ -175,6 +175,9 @@ public class InvioSapGeneraHttpTests
             Assert.That(InvioSapTestData.Scalar("SELECT JSON_VALUE(CAST(Json AS nvarchar(max)), '$.batchId') FROM pfd.Messaggi WHERE IdMessaggio = @m", ("@m", richiesta.IdMessaggio)),
                 Is.EqualTo(batchId.ToString()), "Il Json del messaggio non deve essere '{}' (proprieta' read-only dei tipi anonimi).");
             Assert.That(richiesta.BatchId, Is.EqualTo(batchId), "Il body di createRun porta il BatchId scritto.");
+            Assert.That(richiesta.DataFattura, Is.Null, "Il Genera non passa una data fattura a createRun (solo il re-invio).");
+            Assert.That(InvioSapTestData.Scalar($"SELECT COUNT(*) FROM {InvioSapTestData.Dettaglio} WHERE FkBatchId = @b AND DataFattura IS NOT NULL", ("@b", batchId)),
+                Is.EqualTo(0), "Il Genera lascia NULL la colonna DataFattura del Dettaglio (DDL di DATA, 01/12/2026 12:09).");
             Assert.That(richiesta.Parametri![0].MesiDaFatturare, Is.EqualTo(new[] { "200302" }));
         });
 
@@ -187,6 +190,8 @@ public class InvioSapGeneraHttpTests
             Assert.That(InvioSapTestData.FatturaInviata(9506), Is.Null);
             Assert.That(InvioSapTestData.FatturaInviata(InvioSapTestData.FatturaStessoMeseInviata), Is.True, "Stesso rigo ma gia' inviata: non toccata.");
             Assert.That(InvioSapTestData.FatturaInviata(InvioSapTestData.FatturaStessoMeseAltraTipologia), Is.False, "Altra tipologia: non toccata.");
+            Assert.That(InvioSapTestData.FattureEscluseDalleViste.Select(InvioSapTestData.FatturaInviata), Is.All.False,
+                "C15: escluse dalla griglia 1.1, restano da inviare e fuori dal batch (altrimenti 409 GRUPPO_CAMBIATO).");
             Assert.That(rigoDaInviare.StatusCode, Is.EqualTo(HttpStatusCode.NotFound),
                 "In griglia il rigo DA_INVIARE non c'e' piu': le sue fatture sono in elaborazione.");
         });
