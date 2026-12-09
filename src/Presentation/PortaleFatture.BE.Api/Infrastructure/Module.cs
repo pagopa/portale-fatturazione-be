@@ -37,6 +37,13 @@ public abstract class Module : IModule
     public static string DatiContrattiLabelAppIO = "Dati Contratti prodotto AppIO";
     public static string DatiFattureLabelAppIO = "Dati Fatture prodotto AppIO";
 
+    // prodotto RTP (PF-1040)
+    public static string DatiContrattiLabelRtp = "Dati Contratti prodotto RTP";
+    public static string DatiCanoniLabelRtp = "Dati Canoni prodotto RTP";
+    public static string DatiScontiLabelRtp = "Dati Sconti prodotto RTP";
+    public static string DatiDocumentiContabiliLabelRtp = "Dati Documenti Contabili prodotto RTP";
+    public static string DatiMonitoringLabelRtp = "Dati Monitoring prodotto RTP";
+
     public const string CORSLabel = "portalefatture";
     public const string GatewayLabel = "gateway";
     public const string HealthcheckLabel = "health";
@@ -46,6 +53,12 @@ public abstract class Module : IModule
     public const string SelfCareConsolidatorePolicy = "SelfCareConsolidatorePolicy";
     public const string SelfCarePolicy = "SelfCarePolicy";
     public const string PagoPAPolicy = "PagoPAPolicy";
+
+    /// <summary>
+    /// Admin pagoPA con il profilo del prodotto RTP (claim <c>prodotto = prod-pagopa-rtp</c>): un token di un altro
+    /// profilo (pagoPA, SEND, APP IO) riceve 403 sulle rotte api/rtp/*. PF-1040, decisione D9.
+    /// </summary>
+    public const string PagoPARtpPolicy = "PagoPARtpPolicy";
     //
     public const string SelfCarePolicyClaim = "auth";
     public const string SelfCarePolicyProfiloClaim = "profilo";

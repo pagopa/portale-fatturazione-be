@@ -25,8 +25,14 @@ public static class FeatureFlags
     /// </summary>
     public const string InvioSapLegacy = "InvioSapLegacy";
 
-    /// <summary>Tutti i flag noti, nell'ordine in cui il login li restituisce.</summary>
-    public static readonly string[] Tutti = [AppIO, InvioSap, InvioSapLegacy];
+    /// <summary>
+    /// Prodotto RTP, SEPA Request To Pay (PF-1040, PF-911): moduli Modules/RTP, rotte api/rtp/*, e quarto profilo
+    /// <c>prod-pagopa-rtp</c> nel login admin.
+    /// </summary>
+    public const string RTP = "RTP";
+
+    /// <summary>Tutti i flag noti, nell'ordine in cui il login li restituisce (i nuovi in coda).</summary>
+    public static readonly string[] Tutti = [AppIO, InvioSap, InvioSapLegacy, RTP];
 
     /// <summary>Flag accesi fra quelli noti: e' l'elenco restituito al FE nei profili del login admin.</summary>
     public static async Task<List<string>> FeatureAccese(this IFeatureManager featureManager)

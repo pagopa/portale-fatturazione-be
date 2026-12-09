@@ -15,6 +15,7 @@ using Polly;
 using Polly.Extensions.Http;
 using PortaleFatture.BE.Api.Infrastructure.Culture;
 using PortaleFatture.BE.Core.Auth;
+using PortaleFatture.BE.Core.Auth.PagoPA;
 using PortaleFatture.BE.Core.Common;
 using PortaleFatture.BE.Core.Exceptions;
 using PortaleFatture.BE.Infrastructure;
@@ -371,6 +372,10 @@ public static class ConfigurationExtensions
         .AddPolicy(Module.PagoPAPolicy, policy =>
             policy
                 .RequireClaim(Module.SelfCarePolicyClaim, AuthType.PAGOPA))
+        .AddPolicy(Module.PagoPARtpPolicy, policy =>
+            policy
+                .RequireClaim(Module.SelfCarePolicyClaim, AuthType.PAGOPA)
+                .RequireClaim(CustomClaim.Prodotto, ProductRoles.PagoPARtp))
         .AddPolicy(Module.SelfCareRecapitistaPolicy, policy =>
             policy
                 .RequireClaim(Module.SelfCarePolicyClaim, AuthType.SELFCARE)

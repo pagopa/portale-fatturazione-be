@@ -48,10 +48,14 @@ public static class AuthExtensions
     }
 
     // Prodotti restituiti dal login admin, nell'ordine in cui compaiono nella risposta
-    public static readonly string[] ProdottiPagoPA = [ProductRoles.pagoPA, ProductRoles.SEND, ProductRoles.AppIO];
+    public static readonly string[] ProdottiPagoPA = [ProductRoles.pagoPA, ProductRoles.SEND, ProductRoles.AppIO, ProductRoles.PagoPARtp];
 
     // Prodotti legati a un feature flag: con il flag spento il login non ne emette il profilo
-    private static readonly Dictionary<string, string> FlagProdotto = new() { [ProductRoles.AppIO] = FeatureFlags.AppIO };
+    private static readonly Dictionary<string, string> FlagProdotto = new()
+    {
+        [ProductRoles.AppIO] = FeatureFlags.AppIO,
+        [ProductRoles.PagoPARtp] = FeatureFlags.RTP,
+    };
 
     public static List<ProfileInfo> MapperPagoPAProfili(
         this AuthenticationInfo authInfo,
