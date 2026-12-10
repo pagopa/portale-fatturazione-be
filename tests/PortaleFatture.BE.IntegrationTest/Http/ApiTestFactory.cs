@@ -115,7 +115,7 @@ public class ApiTestFactory : WebApplicationFactory<Program>
     /// l'identita' admin (PAGOPA), che su quelle rotte prende 403 — ed e' il comportamento voluto,
     /// verificato da Http/PolicyAuthorizationHttpTests.
     /// </summary>
-    public HttpClient CreateClientAs(string? ruolo, string? idEnte = null, string? auth = null, string? profilo = null)
+    public HttpClient CreateClientAs(string? ruolo, string? idEnte = null, string? auth = null, string? profilo = null, string? prodotto = null)
     {
         var client = CreateClient();
         if (ruolo is not null)
@@ -126,6 +126,8 @@ public class ApiTestFactory : WebApplicationFactory<Program>
             client.DefaultRequestHeaders.Add(TestAuthHandler.AuthHeader, auth);
         if (profilo is not null)
             client.DefaultRequestHeaders.Add(TestAuthHandler.ProfiloHeader, profilo);
+        if (prodotto is not null)
+            client.DefaultRequestHeaders.Add(TestAuthHandler.ProdottoHeader, prodotto);
         return client;
     }
 

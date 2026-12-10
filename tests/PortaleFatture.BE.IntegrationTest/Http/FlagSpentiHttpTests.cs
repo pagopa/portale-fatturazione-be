@@ -6,7 +6,7 @@ namespace PortaleFatture.BE.IntegrationTest.Http;
 // Feature flag (PF-550, PF-735): le rotte FUORI dai flag devono continuare a funzionare anche con tutti i
 // flag spenti. Ogni classe qui sotto rilancia, ereditandoli, TUTTI i test HTTP di una suite fuori dai flag,
 // con i flag spenti: li spegne la proprieta' ApiTestFactory.ProprietaFlagSpenti, letta dalla factory.
-// Restano escluse le suite delle rotte sotto flag (AppIo*, InvioSap*, FattureInvioSapPosticipate, che usa
+// Restano escluse le suite delle rotte sotto flag (AppIo*, Rtp*, InvioSap*, FattureInvioSapPosticipate, che usa
 // le rotte legacy) e quelle dei flag stessi. Una suite HTTP nuova fuori dai flag va aggiunta qui: lo
 // ricorda FlagSpentiCoperturaTests.
 
@@ -164,7 +164,7 @@ public class RelDocumentoDownloadHttpTestsConFlagSpenti : RelDocumentoDownloadHt
 [Category("FeatureFlags")]
 public class FlagSpentiCoperturaTests
 {
-    private static readonly string[] SottoFlag = ["AppIo", "InvioSap", "FattureInvioSapPosticipate", "FeatureFlags"];
+    private static readonly string[] SottoFlag = ["AppIo", "Rtp", "InvioSap", "FattureInvioSapPosticipate", "FeatureFlags"];
 
     private static readonly Type[] Suite = typeof(FlagSpentiCoperturaTests).Assembly.GetTypes()
         .Where(t => t.Namespace == typeof(FlagSpentiCoperturaTests).Namespace && t.IsClass && !t.IsAbstract

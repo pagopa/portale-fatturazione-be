@@ -163,28 +163,45 @@ public class FeatureFlagsTests
         });
     }
 
+    [Test, Category("RTP")]
+    public void OgniModuloRTP_ShouldEssere_SottoIlFlagRTP()
+    {
+        var rtp = Moduli.Where(t => t.Namespace!.Contains(".Modules.RTP.")).ToList();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(rtp, Is.Not.Empty);
+            foreach (var modulo in rtp)
+                Assert.That(modulo.GetCustomAttribute<FeatureFlagAttribute>()?.Feature, Is.EqualTo(FeatureFlags.RTP),
+                    $"{modulo.Name}: un modulo RTP senza [FeatureFlag(FeatureFlags.RTP)] resterebbe acceso col flag spento");
+        });
+    }
+
     /// <summary>
-    /// I moduli FUORI dai flag sono la grande maggioranza e restano sempre registrati: solo i due moduli
-    /// APP IO hanno l'attributo. (L'Invio a SAP, nuovo e legacy, non spegne FattureModule: ne spegne solo
-    /// le rotte, dentro RegisterEndpoints.) Che le loro rotte rispondano come prima con i flag spenti lo
-    /// verifica FeatureFlagsHttpTests.FlagSpenti_RotteFuoriDaiFlag_ShouldRispondere_ComeConIFlagAccesi.
+    /// I moduli FUORI dai flag sono la grande maggioranza e restano sempre registrati: hanno l'attributo
+    /// solo i due moduli APP IO e i moduli RTP (Modules/RTP, PF-1040). (L'Invio a SAP, nuovo e legacy, non
+    /// spegne FattureModule: ne spegne solo le rotte, dentro RegisterEndpoints.) Che le loro rotte
+    /// rispondano come prima con i flag spenti lo verifica
+    /// FeatureFlagsHttpTests.FlagSpenti_RotteFuoriDaiFlag_ShouldRispondere_ComeConIFlagAccesi.
     /// </summary>
-    [Test]
-    public void ModuliFuoriDaiFlag_ShouldEssere_TuttiTranneAppIO()
+    [Test, Category("RTP")]
+    public void ModuliFuoriDaiFlag_ShouldEssere_TuttiTranneAppIOeRTP()
     {
         var conAttributo = Moduli.Where(t => t.GetCustomAttribute<FeatureFlagAttribute>() is not null)
             .Select(t => t.Name);
+        var rtp = Moduli.Where(t => t.Namespace!.Contains(".Modules.RTP.")).Select(t => t.Name).ToList();
         var fuoriDaiFlag = Moduli.Where(t => t.GetCustomAttribute<FeatureFlagAttribute>() is null)
             .Select(t => t.Name).OrderBy(n => n).ToList();
         TestContext.Out.WriteLine($"Moduli fuori dai flag ({fuoriDaiFlag.Count}): {string.Join(", ", fuoriDaiFlag)}");
 
         Assert.Multiple(() =>
         {
-            Assert.That(conAttributo, Is.EquivalentTo(new[] { "AppIoContrattiModule", "AppIoFinancialReportsModule" }),
+            Assert.That(rtp, Does.Contain("RtpContrattiModule"));
+            Assert.That(conAttributo, Is.EquivalentTo(new[] { "AppIoContrattiModule", "AppIoFinancialReportsModule" }.Concat(rtp)),
                 "un [FeatureFlag] su un altro modulo ne spegnerebbe TUTTE le rotte: se e' voluto, aggiornare questo test");
             Assert.That(fuoriDaiFlag, Does.Contain("FattureModule"),
                 "FattureModule resta fuori: i flag dell'Invio a SAP spengono solo le sue rotte SAP");
-            Assert.That(fuoriDaiFlag, Has.Count.EqualTo(Moduli.Length - 2));
+            Assert.That(fuoriDaiFlag, Has.Count.EqualTo(Moduli.Length - 2 - rtp.Count));
         });
     }
 

@@ -1,4 +1,4 @@
-﻿using System.Security.Claims;
+using System.Security.Claims;
 using System.Text.Encodings.Web;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.Extensions.Logging;
@@ -15,6 +15,7 @@ namespace PortaleFatture.BE.IntegrationTest.Http;
 ///   - nessun header  -> richiesta ANONIMA (per verificare 401)
 ///   - X-Test-Ruolo: ADMIN|OPERATOR ...
 ///   - X-Test-Auth:  PAGOPA (default) | SELFCARE
+///   - X-Test-Prodotto: prod-pn (default) | prod-pagopa-rtp ... (PagoPARtpPolicy guarda il prodotto, PF-1040)
 /// </summary>
 public class TestAuthHandler(
     IOptionsMonitor<AuthenticationSchemeOptions> options,
@@ -25,6 +26,7 @@ public class TestAuthHandler(
     public const string RoleHeader = "X-Test-Ruolo";
     public const string AuthHeader = "X-Test-Auth";
     public const string IdEnteHeader = "X-Test-IdEnte";
+    public const string ProdottoHeader = "X-Test-Prodotto";
 
     /// <summary>
     /// SelfCarePolicy pretende, oltre a auth = SELFCARE, un `profilo` fra quelli ammessi (PA, GSP,
@@ -48,6 +50,9 @@ public class TestAuthHandler(
         var profilo = Request.Headers.TryGetValue(ProfiloHeader, out var p) && !string.IsNullOrWhiteSpace(p)
             ? p.ToString()
             : "profilo-test";
+        var prodotto = Request.Headers.TryGetValue(ProdottoHeader, out var pr) && !string.IsNullOrWhiteSpace(pr)
+            ? pr.ToString()
+            : "prod-pn";
 
         var claims = new List<Claim>
         {
@@ -57,7 +62,7 @@ public class TestAuthHandler(
             new(CustomClaim.Auth, auth),
             new(CustomClaim.DescrizioneRuolo, ruolo),
             new(CustomClaim.Profilo, profilo),
-            new(CustomClaim.Prodotto, "prod-pn"),
+            new(CustomClaim.Prodotto, prodotto),
             new(CustomClaim.IdEnte, idEnte),
             new(CustomClaim.NomeEnte, "Ente Test"),
             new(CustomClaim.GruppoRuolo, "gruppo-test"),

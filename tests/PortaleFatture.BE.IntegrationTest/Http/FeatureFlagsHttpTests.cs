@@ -64,6 +64,9 @@ public class FeatureFlagsHttpTests
 
     [TestCase("api/appio/contracts")]
     [TestCase("api/appio/financialreports/detail")]
+    [TestCase("api/rtp/contracts", Category = "RTP")]
+    [TestCase("api/rtp/contracts/months", Category = "RTP")]
+    [TestCase("api/rtp/contracts/download", Category = "RTP")]
     [TestCase("api/fatture/invio-sap")]
     [TestCase("api/fatture/invio-sap/dettaglio")]
     [TestCase("api/fatture/invio-sap/mesi")]
@@ -75,6 +78,8 @@ public class FeatureFlagsHttpTests
         => Assert.That(await Post(_spente, rotta), Is.EqualTo(HttpStatusCode.NotFound));
 
     [TestCase("api/appio/contracts/tipoente")]
+    [TestCase("api/rtp/contracts/years", Category = "RTP")]
+    [TestCase("api/rtp/contracts/tipologie", Category = "RTP")]
     [TestCase("api/fatture/invio-sap/lock")]
     [TestCase("api/fatture/invio-sap/stati")]
     [TestCase("api/fatture/invio-sap/anni")]
@@ -90,6 +95,7 @@ public class FeatureFlagsHttpTests
         Assert.Multiple(() =>
         {
             Assert.That(json, Does.Not.Contain("/api/appio/"), "APP IO spento: niente rotte in Swagger");
+            Assert.That(json, Does.Not.Contain("/api/rtp/"), "RTP spento: niente rotte in Swagger");
             Assert.That(json, Does.Not.Contain("/api/fatture/invio-sap"), "Invio a SAP spento: niente rotte in Swagger");
             Assert.That(json, Does.Not.Contain("/api/fatture/invio/"), "Invio a SAP legacy spento: niente rotte in Swagger");
             Assert.That(json, Does.Not.Contain("/api/fatture/resetta/pipeline"), "Invio a SAP legacy spento: niente rotte in Swagger");
@@ -109,6 +115,7 @@ public class FeatureFlagsHttpTests
         {
             Assert.That(json, Does.Contain("/api/appio/contracts"));
             Assert.That(json, Does.Contain("/api/appio/financialreports"));
+            Assert.That(json, Does.Contain("/api/rtp/contracts"));
             Assert.That(json, Does.Contain("/api/fatture/invio-sap"));
             Assert.That(json, Does.Contain("/api/fatture/invio/sap"));
             Assert.That(json, Does.Contain("/api/fatture/resetta/pipeline"));
@@ -205,11 +212,6 @@ public class FeatureFlagsHttpTests
         var sottoFlag = Rotte(factory).Where(SottoFlag).ToList();
         var attese = Rotte(_accese).Where(RotteDelFlag[flag]).ToList();
 
-        // PF-1040: il flag RTP esiste dal passo 1 (profilo nel login), le rotte api/rtp/* arrivano dal passo 2.
-        // Test giallo finche' non c'e' il primo modulo RTP: poi questa riga va tolta.
-        if (flag == FeatureFlags.RTP && attese.Count == 0)
-            Assert.Ignore("PF-1040: nessuna rotta api/rtp/* ancora registrata (arrivano dal passo 2)");
-
         Assert.Multiple(() =>
         {
             Assert.That(attese, Is.Not.Empty);
@@ -225,6 +227,7 @@ public class FeatureFlagsHttpTests
 
     [TestCase("API/APPIO/CONTRACTS/TIPOENTE")]
     [TestCase("api/appio/contracts/tipoente/")]
+    [TestCase("API/RTP/CONTRACTS/YEARS", Category = "RTP")]
     [TestCase("Api/Fatture/Invio-Sap/Stati")]
     [TestCase("api/fatture/invio-sap/stati/")]
     [TestCase("API/FATTURE/INVIO/SAP/MULTIPLO")]
