@@ -67,6 +67,10 @@ public class FeatureFlagsHttpTests
     [TestCase("api/rtp/contracts", Category = "RTP")]
     [TestCase("api/rtp/contracts/months", Category = "RTP")]
     [TestCase("api/rtp/contracts/download", Category = "RTP")]
+    [TestCase("api/rtp/canoni", Category = "RTP")]
+    [TestCase("api/rtp/canoni/download", Category = "RTP")]
+    [TestCase("api/rtp/sconti", Category = "RTP")]
+    [TestCase("api/rtp/sconti/download", Category = "RTP")]
     [TestCase("api/fatture/invio-sap")]
     [TestCase("api/fatture/invio-sap/dettaglio")]
     [TestCase("api/fatture/invio-sap/mesi")]
@@ -116,6 +120,8 @@ public class FeatureFlagsHttpTests
             Assert.That(json, Does.Contain("/api/appio/contracts"));
             Assert.That(json, Does.Contain("/api/appio/financialreports"));
             Assert.That(json, Does.Contain("/api/rtp/contracts"));
+            Assert.That(json, Does.Contain("/api/rtp/canoni"));
+            Assert.That(json, Does.Contain("/api/rtp/sconti"));
             Assert.That(json, Does.Contain("/api/fatture/invio-sap"));
             Assert.That(json, Does.Contain("/api/fatture/invio/sap"));
             Assert.That(json, Does.Contain("/api/fatture/resetta/pipeline"));
