@@ -27,6 +27,14 @@ public static class RtpTipologiaContratto
         new(CR, "Anagrafica RTP CR"),
     ];
 
+    /// <summary>Sheet del report "Canoni RTP" (rotta api/rtp/canoni/download), nell'ordine dei requisiti.</summary>
+    public static readonly IReadOnlyList<RtpSheet> SheetCanoni =
+    [
+        new(PspPagoPA, "Canone RTP PSP PagoPA"),
+        new(Altri, "Canone RTP Altri"),
+        new(CR, "Canone RTP accesso Repository"),
+    ];
+
     /// <summary>
     /// Posizione di un codice in <see cref="Tutte"/>, per ordinare i filtri come i requisiti; un codice
     /// sconosciuto va in fondo.
