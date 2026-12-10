@@ -36,10 +36,26 @@ public class FattureAccontoFatturaExcelPersistence(FattureAccontoExcelQuery comm
             _command.FatturaInviata
         };
 
-        return await ((IDatabase)this).SelectAsync<FattureAccontoExcelDto>(
+        var fatture = (await ((IDatabase)this).SelectAsync<FattureAccontoExcelDto>(
         connection!,
         sql,
         query,
-        transaction);
+        transaction)).ToList();
+
+        // La vista pfd.vFattureAcconto espone l'imponibile degli storni dell'anticipo come sta in
+        // pfd.FattureRighe, cioe' positivo. Nel report lo storno va in negativo, come nei report dei saldi.
+        foreach (var fattura in fatture)
+        {
+            fattura.ImponibileStornoAnalogico = InNegativo(fattura.ImponibileStornoAnalogico);
+            fattura.ImponibileStornoDigitale = InNegativo(fattura.ImponibileStornoDigitale);
+        }
+
+        return fatture;
     }
+
+    /// <summary>
+    /// Segno dello storno nel report. Non e' un semplice cambio di segno: un valore gia' negativo resta
+    /// negativo, cosi' il report non si inverte se un giorno la vista esponesse lo storno col segno.
+    /// </summary>
+    private static decimal InNegativo(decimal imponibile) => imponibile == 0 ? 0 : -Math.Abs(imponibile);
 }
