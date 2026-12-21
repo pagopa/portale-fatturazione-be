@@ -1,4 +1,4 @@
-using System.Data;
+﻿using System.Data;
 using System.IO.Compression;
 using System.Reflection;
 using System.Text.Json;
@@ -1201,10 +1201,10 @@ public static class FattureExtensions
 
     // PF-984: sheet "Non Fatturate {mese}" (posticipate + eliminate) per anticipo e acconto. Senza mese,
     // come nel report delle non inviate, il nome resta "Non Fatturate" come per i saldi.
-    private static void AddNonFatturate(this DataSet dataSet, IEnumerable<GestioneFattureReportExcelDto>? gestioneFatture, string month)
+    private static void AddNonFatturate(this DataSet dataSet, IEnumerable<GestioneFattureReportExcelDto>? gestioneFatture, string month, bool conStorni = true)
     {
         if (gestioneFatture is not null && gestioneFatture.Any())
-            dataSet.Tables.Add(gestioneFatture.NonFatturateTable($"Non Fatturate {month}".Trim()));
+            dataSet.Tables.Add(gestioneFatture.NonFatturateTable($"Non Fatturate {month}".Trim(), conStorni));
     }
 
     /// <summary>
@@ -1213,6 +1213,15 @@ public static class FattureExtensions
     /// fattura (long, non sommato), Anno e Mese, che non vanno sommati.
     /// </summary>
     internal const int NonFatturateStartToSum = 10;
+
+    /// <summary>Colonne di storno dello sheet "Non Fatturate", tolte nel report ANTICIPO.</summary>
+    internal static readonly string[] ColonneStorno =
+    [
+        nameof(GestioneFattureReportExcelDto.StornoAnticipoAnalogico),
+        nameof(GestioneFattureReportExcelDto.StornoAnticipoDigitale),
+        nameof(GestioneFattureReportExcelDto.StornoAccontoAnalogico),
+        nameof(GestioneFattureReportExcelDto.StornoAccontoDigitale),
+    ];
 
     /// <summary>PF-1029: prima colonna sommata nello sheet "Quadrature Reg Esecuzione": la stessa del download di
     /// quadratura (default 6 di <c>FillOneSheetWithTotalsRel</c>), così i due file hanno gli stessi totali.</summary>
@@ -1267,9 +1276,14 @@ public static class FattureExtensions
     /// <param name="nome">Nome del foglio, es. <c>Non Fatturate</c> o <c>Non Fatturate FEBBRAIO</c>.</param>
     /// <remarks>PF-1029: con la riga "Totali:" (formule SUBTOTAL), sommata dalla colonna
     /// <see cref="NonFatturateStartToSum"/> in poi, cioè dai totali notifiche e importi: Anno e Mese restano fuori.</remarks>
-    internal static DataTable NonFatturateTable(this IEnumerable<GestioneFattureReportExcelDto> gestioneFatture, string nome)
+    internal static DataTable NonFatturateTable(this IEnumerable<GestioneFattureReportExcelDto> gestioneFatture, string nome, bool conStorni = true)
     {
         var table = gestioneFatture.FillTableWithTotalsRel(NonFatturateStartToSum, nome);
+        // Nel report ANTICIPO gli storni non hanno senso (e' l'anticipo a essere stornato): via le colonne.
+        // Le colonne si chiamano come le proprieta' del DTO; la riga Totali resta allineata perche' e' per colonna.
+        if (!conStorni)
+            foreach (var colonna in ColonneStorno)
+                table.Columns.Remove(colonna);
         table.ExtendedProperties[ExcelExtensions.AutoFitProperty] = true;
         return table;
     }
@@ -1289,7 +1303,7 @@ public static class FattureExtensions
             else if (i == 4)
                 dataSet.Tables.Add(commesse[i]!.FillTableWithTotalsRel(0, $"Com. non fatt. {month}"));
         }
-        dataSet.AddNonFatturate(gestioneFatture, month);
+        dataSet.AddNonFatturate(gestioneFatture, month, conStorni: false);
 
         using var memory = dataSet!.NormalizzaNomiSheet().ToExcel();
         return memory.ToArray();
@@ -1729,6 +1743,12 @@ public static class FattureExtensions
         });
     }
 
+    /// <summary>
+    /// Segno degli storni nel foglio "Non Fatturate": negativo, come negli altri fogli del report. Un valore gia'
+    /// negativo resta negativo (la vista puo' esporli con o senza segno), zero e NULL restano tali.
+    /// </summary>
+    internal static decimal? StornoInNegativo(decimal? imponibile) => imponibile is null or 0 ? imponibile : -Math.Abs(imponibile.Value);
+
     public static IEnumerable<GestioneFattureReportExcelDto> MapExport(this IEnumerable<GestioneFattureReportDto> dtos)
     {
         return dtos.Select(x => new GestioneFattureReportExcelDto
@@ -1752,6 +1772,10 @@ public static class FattureExtensions
             TotaleIvatoDigitale = x.TotaleIvatoDigitale,
             TotaleIvato = x.TotaleIvato,
             Firmata = x.Firmata,
+            StornoAnticipoAnalogico = StornoInNegativo(x.StornoAnticipoAnalogico),
+            StornoAnticipoDigitale = StornoInNegativo(x.StornoAnticipoDigitale),
+            StornoAccontoAnalogico = StornoInNegativo(x.StornoAccontoAnalogico),
+            StornoAccontoDigitale = StornoInNegativo(x.StornoAccontoDigitale),
             TotaleFatturaImponibile = x.TotaleFatturaImponibile,
             Stato = x.Stato,
             Note = FlattenNote(x.NoteJson)

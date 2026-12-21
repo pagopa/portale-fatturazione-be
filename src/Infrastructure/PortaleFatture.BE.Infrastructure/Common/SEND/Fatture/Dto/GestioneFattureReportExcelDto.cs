@@ -81,9 +81,22 @@ public class GestioneFattureReportExcelDto
     [HeaderAttributev2(caption: "Firmata", Order = 20)]
     public string? Firmata { get; set; }
 
-    [HeaderAttributev2(caption: "Totale Fattura Imponibile", Order = 21)]
+    // Storni in negativo, come negli altri fogli. Nel report ANTICIPO il foglio li toglie (v. NonFatturateTable).
+    [HeaderAttributev2(caption: "Storno Anticipo Analogico", Order = 21)]
+    public decimal? StornoAnticipoAnalogico { get; set; }
+
+    [HeaderAttributev2(caption: "Storno Anticipo Digitale", Order = 22)]
+    public decimal? StornoAnticipoDigitale { get; set; }
+
+    [HeaderAttributev2(caption: "Storno Acconto Analogico", Order = 23)]
+    public decimal? StornoAccontoAnalogico { get; set; }
+
+    [HeaderAttributev2(caption: "Storno Acconto Digitale", Order = 24)]
+    public decimal? StornoAccontoDigitale { get; set; }
+
+    [HeaderAttributev2(caption: "Totale Fattura Imponibile", Order = 25)]
     public decimal? TotaleFatturaImponibile { get; set; }
 
-    [HeaderAttributev2(caption: "Tipo Contratto", Order = 22)]
+    [HeaderAttributev2(caption: "Tipo Contratto", Order = 26)]
     public string? TipoContratto { get; set; }
 }
