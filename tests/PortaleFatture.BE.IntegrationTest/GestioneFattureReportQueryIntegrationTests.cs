@@ -408,12 +408,12 @@ public class GestioneFattureReportQueryIntegrationTests
     // =============================================================================================
     // STORNI (vista v1.1, 21/12/2026): quattro colonne sommate dalla vista per codice materiale, dalla
     // fattura attiva (pfd.FattureRighe) o, se quella non ha righe di storno, dall'eliminata
-    // (pfd.FattureRighe_Eliminate). La vista NON tocca il segno: lo mette MapExport (StornoInNegativo).
+    // (pfd.FattureRighe_Eliminate). Dal 22/12/2026 la vista porta il segno in negativo: -ABS sulla SOMMA.
     // Mesi 7-12 dell'anno riservato: non usati dagli altri test della fixture.
     // =============================================================================================
 
     [Test]
-    public async Task Storni_FatturaAttiva_SommaPerCodiceMateriale_SenzaToccareIlSegno()
+    public async Task Storni_FatturaAttiva_SommaPerCodiceMateriale_SempreInNegativo()
     {
         InsertGestioneFatture("PRIMO SALDO", 7, stato: 0, azione: "POSTICIPATA");
         InsertFattura("PRIMO SALDO", 7, progressivo: 2099000007L, totaleFattura: 700.00, tipoDoc: "TD01");
@@ -421,7 +421,7 @@ public class GestioneFattureReportQueryIntegrationTests
         InsertRiga(RigheAttive, id, 1, "STORNO 50% ANT.NA", 100.00);
         InsertRiga(RigheAttive, id, 2, "STORNO ANTICIPO NA", 10.00);
         InsertRiga(RigheAttive, id, 3, "ACC STORN 50% ANT.NA", 1.00);
-        InsertRiga(RigheAttive, id, 4, "STORNO 50% ANT.ND", -50.00); // gia' negativo: la vista lo lascia cosi'
+        InsertRiga(RigheAttive, id, 4, "STORNO 50% ANT.ND", -50.00); // gia' negativo: resta negativo
         InsertRiga(RigheAttive, id, 5, "STORNO 50% ACC.NA", 30.00);
         InsertRiga(RigheAttive, id, 6, "STORNO ACCONTO NA", 3.00);
         InsertRiga(RigheAttive, id, 7, "STORNO ACCONTO ND", 20.00);
@@ -431,10 +431,10 @@ public class GestioneFattureReportQueryIntegrationTests
         Assert.That(r, Is.Not.Null);
         Assert.Multiple(() =>
         {
-            Assert.That(r!.StornoAnticipoAnalogico, Is.EqualTo(111.00m).Within(0.001m), "tre codici dell'anticipo analogico");
-            Assert.That(r.StornoAnticipoDigitale, Is.EqualTo(-50.00m).Within(0.001m), "il segno e' quello della tabella");
-            Assert.That(r.StornoAccontoAnalogico, Is.EqualTo(33.00m).Within(0.001m));
-            Assert.That(r.StornoAccontoDigitale, Is.EqualTo(20.00m).Within(0.001m));
+            Assert.That(r!.StornoAnticipoAnalogico, Is.EqualTo(-111.00m).Within(0.001m), "tre codici dell'anticipo analogico");
+            Assert.That(r.StornoAnticipoDigitale, Is.EqualTo(-50.00m).Within(0.001m), "negativo in tabella, negativo in uscita");
+            Assert.That(r.StornoAccontoAnalogico, Is.EqualTo(-33.00m).Within(0.001m));
+            Assert.That(r.StornoAccontoDigitale, Is.EqualTo(-20.00m).Within(0.001m));
             Assert.That(r.TotaleFatturaImponibile, Is.EqualTo(700.00m).Within(0.01m), "le altre colonne non si spostano");
         });
     }
@@ -482,8 +482,8 @@ public class GestioneFattureReportQueryIntegrationTests
         Assert.That(righe, Has.Count.EqualTo(1));
         Assert.Multiple(() =>
         {
-            Assert.That(righe[0].StornoAnticipoAnalogico, Is.EqualTo(60.00m).Within(0.001m));
-            Assert.That(righe[0].StornoAnticipoDigitale, Is.EqualTo(40.00m).Within(0.001m));
+            Assert.That(righe[0].StornoAnticipoAnalogico, Is.EqualTo(-60.00m).Within(0.001m));
+            Assert.That(righe[0].StornoAnticipoDigitale, Is.EqualTo(-40.00m).Within(0.001m));
             Assert.That(righe[0].StornoAccontoAnalogico, Is.EqualTo(0m));
             Assert.That(righe[0].StornoAccontoDigitale, Is.EqualTo(0m));
             // Limite noto della vista: numero e totale si leggono solo da pfd.FattureTestata.
@@ -503,7 +503,7 @@ public class GestioneFattureReportQueryIntegrationTests
 
         var righe = (await Report()).Where(x => x.TipologiaFattura == "PRIMO SALDO" && x.Mese == 11).ToList();
         Assert.That(righe, Has.Count.EqualTo(1));
-        Assert.That(righe[0].StornoAnticipoAnalogico, Is.EqualTo(11.00m).Within(0.001m));
+        Assert.That(righe[0].StornoAnticipoAnalogico, Is.EqualTo(-11.00m).Within(0.001m));
     }
 
     // ADVERSARIAL / CARATTERIZZAZIONE: "vince l'attiva" e' deciso sulla presenza di righe di storno
@@ -523,7 +523,7 @@ public class GestioneFattureReportQueryIntegrationTests
         Assert.Multiple(() =>
         {
             Assert.That(r.NumeroFattura, Is.EqualTo(2099000012L), "numero dell'attiva");
-            Assert.That(r.StornoAccontoDigitale, Is.EqualTo(77.00m).Within(0.001m), "storno dell'eliminata");
+            Assert.That(r.StornoAccontoDigitale, Is.EqualTo(-77.00m).Within(0.001m), "storno dell'eliminata");
         });
     }
 
@@ -540,7 +540,7 @@ public class GestioneFattureReportQueryIntegrationTests
         InsertRiga(RigheEliminate, IdEliminata2, 1, "ACC STORN 50% ANT.NA", 65.00);
 
         var righe = (await Report()).Where(x => x.TipologiaFattura == "ACCONTO" && x.Mese == 10).ToList();
-        Assert.That(righe.Select(x => x.StornoAnticipoAnalogico), Is.EquivalentTo(new decimal?[] { 60.00m, 65.00m }));
+        Assert.That(righe.Select(x => x.StornoAnticipoAnalogico), Is.EquivalentTo(new decimal?[] { -60.00m, -65.00m }));
     }
 
     // Stesse due eliminate ma con storni UGUALI: il DISTINCT le ricompatta ancora, una sola riga.
@@ -555,6 +555,38 @@ public class GestioneFattureReportQueryIntegrationTests
 
         var righe = (await Report()).Where(x => x.TipologiaFattura == "ACCONTO" && x.Mese == 10).ToList();
         Assert.That(righe, Has.Count.EqualTo(1));
+    }
+
+    // ADVERSARIAL: il valore assoluto e' sulla SOMMA, non sulla singola riga. Righe di segno opposto sullo
+    // stesso gruppo di codici si compensano prima: +100 e -30 danno -70, non -130.
+    [Test]
+    public async Task Storni_RigheDiSegnoOpposto_SiCompensanoPrimaDelValoreAssoluto()
+    {
+        InsertGestioneFatture("PRIMO SALDO", 7, stato: 0, azione: "POSTICIPATA");
+        InsertFattura("PRIMO SALDO", 7, progressivo: 2099000007L, totaleFattura: 700.00, tipoDoc: "TD01");
+        var id = IdFattura(2099000007L);
+        InsertRiga(RigheAttive, id, 1, "STORNO 50% ANT.NA", 100.00);
+        InsertRiga(RigheAttive, id, 2, "STORNO ANTICIPO NA", -30.00);
+
+        var r = Riga(await Report(), "PRIMO SALDO", 7);
+        Assert.That(r, Is.Not.Null);
+        Assert.That(r!.StornoAnticipoAnalogico, Is.EqualTo(-70.00m).Within(0.001m));
+    }
+
+    // ADVERSARIAL: due eliminate con storni di segno opposto (+60 e -60). Con -ABS diventano uguali e il
+    // DISTINCT le ricompatta in una riga; prima del 22/12/2026 erano due.
+    [Test]
+    public async Task Storni_DueEliminateConStorniDiSegnoOpposto_UnaSolaRiga()
+    {
+        InsertGestioneFatture("ACCONTO", 10, stato: 3, azione: "ELIMINATA");
+        InsertFatturaEliminata(IdEliminata1, "ACCONTO", 10);
+        InsertRiga(RigheEliminate, IdEliminata1, 1, "ACC STORN 50% ANT.NA", 60.00);
+        InsertFatturaEliminata(IdEliminata2, "ACCONTO", 10);
+        InsertRiga(RigheEliminate, IdEliminata2, 1, "ACC STORN 50% ANT.NA", -60.00);
+
+        var righe = (await Report()).Where(x => x.TipologiaFattura == "ACCONTO" && x.Mese == 10).ToList();
+        Assert.That(righe, Has.Count.EqualTo(1));
+        Assert.That(righe[0].StornoAnticipoAnalogico, Is.EqualTo(-60.00m).Within(0.001m));
     }
 
     // Le righe di storno di ALTRE fatture non entrano: l'aggancio e' per IdFattura, non per periodo.

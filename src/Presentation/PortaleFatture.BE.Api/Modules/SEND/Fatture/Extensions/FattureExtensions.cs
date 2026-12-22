@@ -1730,12 +1730,6 @@ public static class FattureExtensions
         });
     }
 
-    /// <summary>
-    /// Segno degli storni nel foglio "Non Fatturate": negativo, come negli altri fogli del report. Un valore gia'
-    /// negativo resta negativo (la vista puo' esporli con o senza segno), zero e NULL restano tali.
-    /// </summary>
-    internal static decimal? StornoInNegativo(decimal? imponibile) => imponibile is null or 0 ? imponibile : -Math.Abs(imponibile.Value);
-
     public static IEnumerable<GestioneFattureReportExcelDto> MapExport(this IEnumerable<GestioneFattureReportDto> dtos)
     {
         return dtos.Select(x => new GestioneFattureReportExcelDto
@@ -1759,10 +1753,10 @@ public static class FattureExtensions
             TotaleIvatoDigitale = x.TotaleIvatoDigitale,
             TotaleIvato = x.TotaleIvato,
             Firmata = x.Firmata,
-            StornoAnticipoAnalogico = StornoInNegativo(x.StornoAnticipoAnalogico),
-            StornoAnticipoDigitale = StornoInNegativo(x.StornoAnticipoDigitale),
-            StornoAccontoAnalogico = StornoInNegativo(x.StornoAccontoAnalogico),
-            StornoAccontoDigitale = StornoInNegativo(x.StornoAccontoDigitale),
+            StornoAnticipoAnalogico = x.StornoAnticipoAnalogico,
+            StornoAnticipoDigitale = x.StornoAnticipoDigitale,
+            StornoAccontoAnalogico = x.StornoAccontoAnalogico,
+            StornoAccontoDigitale = x.StornoAccontoDigitale,
             TotaleFatturaImponibile = x.TotaleFatturaImponibile,
             Stato = x.Stato,
             Note = FlattenNote(x.NoteJson)

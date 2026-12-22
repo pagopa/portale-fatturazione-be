@@ -1,5 +1,6 @@
 /****** Oggetto: View [be].[vwGestioneFattureReport]    Data dello script 21/12/2026 15:44:03 ******/
 -- Script autorevole estratto dal DB reale. CREATE OR ALTER per essere riapplicabile a caldo.
+-- 2026-12-22: la vista porta gli storni in negativo (-ABS sulla somma): il segno non e' piu' solo di MapExport.
 -- 2026-12-21: v1.1 della vista reale: quattro colonne di storno per lo sheet "Non Fatturate"
 -- (CTE StorniFatture su pfd.FattureRighe e StorniFattureEliminate su pfd.FattureRighe_Eliminate),
 -- consumate da GestioneFattureQueryBuilder.SelectReport(). Unica differenza dal reale: CREATE OR ALTER.
@@ -87,11 +88,11 @@ SELECT DISTINCT
     -- SELECT DISTINCT come questo fa fallire la vista con l'errore 421. Il JSON grezzo arriva
     -- fino a GestioneFattureReportDto.NoteJson; l'appiattimento e' in FattureExtensions.FlattenNote.
     CAST(gf.[Note] AS nvarchar(max)) AS [NoteJson],
-    -- Storni: prima dalla fattura attiva, altrimenti da quella eliminata
-    CASE WHEN st.FkIdFattura IS NULL THEN ste.StornoAnticipoAnalogico ELSE st.StornoAnticipoAnalogico end AS StornoAnticipoAnalogico,
-    CASE WHEN st.FkIdFattura IS NULL THEN ste.StornoAnticipoDigitale ELSE st.StornoAnticipoDigitale end AS StornoAnticipoDigitale,
-    CASE WHEN st.FkIdFattura IS NULL THEN ste.StornoAccontoAnalogico ELSE st.StornoAccontoAnalogico end AS StornoAccontoAnalogico,
-    CASE WHEN st.FkIdFattura IS NULL THEN ste.StornoAccontoDigitale ELSE st.StornoAccontoDigitale end AS StornoAccontoDigitale
+    -- Storni (sempre in negativo): prima dalla fattura attiva, altrimenti da quella eliminata
+    -ABS(CASE WHEN st.FkIdFattura IS NULL THEN ste.StornoAnticipoAnalogico ELSE st.StornoAnticipoAnalogico END) AS StornoAnticipoAnalogico,
+    -ABS(CASE WHEN st.FkIdFattura IS NULL THEN ste.StornoAnticipoDigitale ELSE st.StornoAnticipoDigitale END) AS StornoAnticipoDigitale,
+    -ABS(CASE WHEN st.FkIdFattura IS NULL THEN ste.StornoAccontoAnalogico ELSE st.StornoAccontoAnalogico END) AS StornoAccontoAnalogico,
+    -ABS(CASE WHEN st.FkIdFattura IS NULL THEN ste.StornoAccontoDigitale ELSE st.StornoAccontoDigitale END) AS StornoAccontoDigitale
 
 FROM cfg.GestioneFatture gf
     INNER JOIN pfd.enti e ON e.InternalIstitutionId = gf.FkIdEnte
