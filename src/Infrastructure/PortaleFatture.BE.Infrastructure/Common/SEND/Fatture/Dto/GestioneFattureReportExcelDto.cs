@@ -9,8 +9,11 @@
 /// dichiarazione: fino al 08/09/2026 c'era un Order = 11 duplicato, e siccome OrderBy di LINQ e'
 /// stabile l'ordine reale usciva giusto per caso, deciso dall'ordine di dichiarazione e non dai
 /// numeri. Aggiungendo o spostando una colonna, rinumerare.
+/// <para>Questa e' la forma SENZA storni, usata cosi' com'e' dal report ANTICIPO (lo stornato e' l anticipo stesso).
+/// Gli altri report usano <see cref="GestioneFattureReportExcelDto"/>, che aggiunge le quattro colonne di storno.
+/// E' il tipo passato al writer a decidere le colonne del foglio: nessuna colonna viene tolta a posteriori.</para>
 /// </remarks>
-public class GestioneFattureReportExcelDto
+public class GestioneFattureReportBaseExcelDto
 {
     [HeaderAttributev2(caption: "Stato", Order = 1)]
     public string? Stato { get; set; }
@@ -81,9 +84,30 @@ public class GestioneFattureReportExcelDto
     [HeaderAttributev2(caption: "Firmata", Order = 20)]
     public string? Firmata { get; set; }
 
-    [HeaderAttributev2(caption: "Totale Fattura Imponibile", Order = 21)]
+    // Order 21-24: riservati agli storni di GestioneFattureReportExcelDto.
+    [HeaderAttributev2(caption: "Totale Fattura Imponibile", Order = 25)]
     public decimal? TotaleFatturaImponibile { get; set; }
 
-    [HeaderAttributev2(caption: "Tipo Contratto", Order = 22)]
+    [HeaderAttributev2(caption: "Tipo Contratto", Order = 26)]
     public string? TipoContratto { get; set; }
+}
+
+/// <summary>
+/// Sheet "Non Fatturate" dei report di saldo e di acconto: le colonne di <see cref="GestioneFattureReportBaseExcelDto"/>
+/// piu' i quattro storni di be.vwGestioneFattureReport, subito prima di "Totale Fattura Imponibile" (Order 21-24).
+/// Gli storni sono in negativo, come negli altri fogli (v. MapExport).
+/// </summary>
+public class GestioneFattureReportExcelDto : GestioneFattureReportBaseExcelDto
+{
+    [HeaderAttributev2(caption: "Storno Anticipo Analogico", Order = 21)]
+    public decimal? StornoAnticipoAnalogico { get; set; }
+
+    [HeaderAttributev2(caption: "Storno Anticipo Digitale", Order = 22)]
+    public decimal? StornoAnticipoDigitale { get; set; }
+
+    [HeaderAttributev2(caption: "Storno Acconto Analogico", Order = 23)]
+    public decimal? StornoAccontoAnalogico { get; set; }
+
+    [HeaderAttributev2(caption: "Storno Acconto Digitale", Order = 24)]
+    public decimal? StornoAccontoDigitale { get; set; }
 }

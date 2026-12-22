@@ -34,6 +34,12 @@ public sealed class GestioneFattureReportDto
     //public double? TotaleFatturaImponibile { get; set; } /!\ verificare se è corretto usare decimal o double, in quanto float può portare a problemi di precisione
     public decimal? TotaleFatturaImponibile { get; set; } // ft.TotaleFattura è float nel DDL reale 
 
+    // Storni di anticipo e acconto di be.vwGestioneFattureReport (sheet "Non Fatturate").
+    public decimal? StornoAnticipoAnalogico { get; set; }
+    public decimal? StornoAnticipoDigitale { get; set; }
+    public decimal? StornoAccontoAnalogico { get; set; }
+    public decimal? StornoAccontoDigitale { get; set; }
+
     public string? TipoContratto { get; set; }
     public string? Stato { get; set; }
 
