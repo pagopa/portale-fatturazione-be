@@ -405,9 +405,213 @@ public class GestioneFattureReportQueryIntegrationTests
           + "e' NoteJson dentro il DISTINCT della vista.");
     }
 
+    // =============================================================================================
+    // STORNI (vista v1.1, 21/12/2026): quattro colonne sommate dalla vista per codice materiale, dalla
+    // fattura attiva (pfd.FattureRighe) o, se quella non ha righe di storno, dall'eliminata
+    // (pfd.FattureRighe_Eliminate). La vista NON tocca il segno: lo mette MapExport (StornoInNegativo).
+    // Mesi 7-12 dell'anno riservato: non usati dagli altri test della fixture.
+    // =============================================================================================
+
+    [Test]
+    public async Task Storni_FatturaAttiva_SommaPerCodiceMateriale_SenzaToccareIlSegno()
+    {
+        InsertGestioneFatture("PRIMO SALDO", 7, stato: 0, azione: "POSTICIPATA");
+        InsertFattura("PRIMO SALDO", 7, progressivo: 2099000007L, totaleFattura: 700.00, tipoDoc: "TD01");
+        var id = IdFattura(2099000007L);
+        InsertRiga(RigheAttive, id, 1, "STORNO 50% ANT.NA", 100.00);
+        InsertRiga(RigheAttive, id, 2, "STORNO ANTICIPO NA", 10.00);
+        InsertRiga(RigheAttive, id, 3, "ACC STORN 50% ANT.NA", 1.00);
+        InsertRiga(RigheAttive, id, 4, "STORNO 50% ANT.ND", -50.00); // gia' negativo: la vista lo lascia cosi'
+        InsertRiga(RigheAttive, id, 5, "STORNO 50% ACC.NA", 30.00);
+        InsertRiga(RigheAttive, id, 6, "STORNO ACCONTO NA", 3.00);
+        InsertRiga(RigheAttive, id, 7, "STORNO ACCONTO ND", 20.00);
+        InsertRiga(RigheAttive, id, 8, "MAT-A", 999.00);             // non storno: fuori da ogni colonna
+
+        var r = Riga(await Report(), "PRIMO SALDO", 7);
+        Assert.That(r, Is.Not.Null);
+        Assert.Multiple(() =>
+        {
+            Assert.That(r!.StornoAnticipoAnalogico, Is.EqualTo(111.00m).Within(0.001m), "tre codici dell'anticipo analogico");
+            Assert.That(r.StornoAnticipoDigitale, Is.EqualTo(-50.00m).Within(0.001m), "il segno e' quello della tabella");
+            Assert.That(r.StornoAccontoAnalogico, Is.EqualTo(33.00m).Within(0.001m));
+            Assert.That(r.StornoAccontoDigitale, Is.EqualTo(20.00m).Within(0.001m));
+            Assert.That(r.TotaleFatturaImponibile, Is.EqualTo(700.00m).Within(0.01m), "le altre colonne non si spostano");
+        });
+    }
+
+    [Test]
+    public async Task Storni_FatturaSenzaRigheDiStorno_QuattroNull()
+    {
+        InsertGestioneFatture("SECONDO SALDO", 8, stato: 0, azione: "POSTICIPATA");
+        InsertFattura("SECONDO SALDO", 8, progressivo: 2099000008L, totaleFattura: 80.00, tipoDoc: "TD01");
+        InsertRiga(RigheAttive, IdFattura(2099000008L), 1, "MAT-A", 80.00);
+
+        var r = Riga(await Report(), "SECONDO SALDO", 8);
+        Assert.That(r, Is.Not.Null);
+        Assert.That(new[] { r!.StornoAnticipoAnalogico, r.StornoAnticipoDigitale, r.StornoAccontoAnalogico, r.StornoAccontoDigitale },
+            Is.All.Null, "Nessuna riga %STORN%: la CTE non ha la fattura, le colonne restano NULL (cella vuota).");
+    }
+
+    // CARATTERIZZAZIONE: l'elenco dei codici e' esatto. Un codice di storno fuori elenco ('STORNO ANT. NA',
+    // presente nei dati, o le varianti ' sospeso') fa entrare la fattura nella CTE ma in nessuna colonna:
+    // esce 0, non NULL, e lo storno NON compare nel foglio. Se DATA allarga l'elenco, aggiornare qui.
+    [Test]
+    public async Task Storni_CodiceFuoriElenco_ZeroInTutteLeColonne()
+    {
+        InsertGestioneFatture("VAR. SEMESTRALE", 9, stato: 0, azione: "POSTICIPATA");
+        InsertFattura("VAR. SEMESTRALE", 9, progressivo: 2099000009L, totaleFattura: 90.00, tipoDoc: "TD01");
+        var id = IdFattura(2099000009L);
+        InsertRiga(RigheAttive, id, 1, "STORNO ANT. NA", -300.00);
+        InsertRiga(RigheAttive, id, 2, "STORNO ANTICIPO NA sospeso", -40.00);
+
+        var r = Riga(await Report(), "VAR. SEMESTRALE", 9);
+        Assert.That(r, Is.Not.Null);
+        Assert.That(new[] { r!.StornoAnticipoAnalogico, r.StornoAnticipoDigitale, r.StornoAccontoAnalogico, r.StornoAccontoDigitale },
+            Is.All.EqualTo(0m));
+    }
+
+    [Test]
+    public async Task Storni_Eliminata_LettiDalleRigheEliminate()
+    {
+        InsertGestioneFatture("ACCONTO", 10, stato: 3, azione: "ELIMINATA");
+        InsertFatturaEliminata(IdEliminata1, "ACCONTO", 10);
+        InsertRiga(RigheEliminate, IdEliminata1, 1, "ACC STORN 50% ANT.NA", 60.00);
+        InsertRiga(RigheEliminate, IdEliminata1, 2, "ACC STORN 50% ANT.ND", 40.00);
+
+        var righe = (await Report()).Where(x => x.TipologiaFattura == "ACCONTO" && x.Mese == 10).ToList();
+        Assert.That(righe, Has.Count.EqualTo(1));
+        Assert.Multiple(() =>
+        {
+            Assert.That(righe[0].StornoAnticipoAnalogico, Is.EqualTo(60.00m).Within(0.001m));
+            Assert.That(righe[0].StornoAnticipoDigitale, Is.EqualTo(40.00m).Within(0.001m));
+            Assert.That(righe[0].StornoAccontoAnalogico, Is.EqualTo(0m));
+            Assert.That(righe[0].StornoAccontoDigitale, Is.EqualTo(0m));
+            // Limite noto della vista: numero e totale si leggono solo da pfd.FattureTestata.
+            Assert.That(righe[0].NumeroFattura, Is.Null);
+            Assert.That(righe[0].TotaleFatturaImponibile, Is.Null);
+        });
+    }
+
+    [Test]
+    public async Task Storni_AttivaEdEliminataSulloStessoPeriodo_VinceLAttiva_UnaSolaRiga()
+    {
+        InsertGestioneFatture("PRIMO SALDO", 11, stato: 0, azione: "POSTICIPATA");
+        InsertFattura("PRIMO SALDO", 11, progressivo: 2099000011L, totaleFattura: 110.00, tipoDoc: "TD01");
+        InsertRiga(RigheAttive, IdFattura(2099000011L), 1, "STORNO ANTICIPO NA", 11.00);
+        InsertFatturaEliminata(IdEliminata1, "PRIMO SALDO", 11);
+        InsertRiga(RigheEliminate, IdEliminata1, 1, "STORNO ANTICIPO NA", 999.00);
+
+        var righe = (await Report()).Where(x => x.TipologiaFattura == "PRIMO SALDO" && x.Mese == 11).ToList();
+        Assert.That(righe, Has.Count.EqualTo(1));
+        Assert.That(righe[0].StornoAnticipoAnalogico, Is.EqualTo(11.00m).Within(0.001m));
+    }
+
+    // ADVERSARIAL / CARATTERIZZAZIONE: "vince l'attiva" e' deciso sulla presenza di righe di storno
+    // (st.FkIdFattura), non sull'esistenza della fattura (ft.IdFattura). Una fattura attiva SENZA storni,
+    // con una vecchia eliminata sullo stesso periodo CON storni, mostra numero e totale dell'attiva e gli
+    // storni dell'eliminata: la riga mescola due documenti. Segnalato a DATA; se la vista cambia, aggiornare.
+    [Test]
+    public async Task Storni_AttivaSenzaStorni_EliminataConStorni_LaRigaMescolaIDueDocumenti()
+    {
+        InsertGestioneFatture("SECONDO SALDO", 12, stato: 0, azione: "POSTICIPATA");
+        InsertFattura("SECONDO SALDO", 12, progressivo: 2099000012L, totaleFattura: 120.00, tipoDoc: "TD01");
+        InsertRiga(RigheAttive, IdFattura(2099000012L), 1, "MAT-A", 120.00);
+        InsertFatturaEliminata(IdEliminata1, "SECONDO SALDO", 12);
+        InsertRiga(RigheEliminate, IdEliminata1, 1, "STORNO ACCONTO ND", 77.00);
+
+        var r = (await Report()).Single(x => x.TipologiaFattura == "SECONDO SALDO" && x.Mese == 12);
+        Assert.Multiple(() =>
+        {
+            Assert.That(r.NumeroFattura, Is.EqualTo(2099000012L), "numero dell'attiva");
+            Assert.That(r.StornoAccontoDigitale, Is.EqualTo(77.00m).Within(0.001m), "storno dell'eliminata");
+        });
+    }
+
+    // ADVERSARIAL / CARATTERIZZAZIONE: due eliminate sullo stesso periodo (elimina, ripristina, rielimina)
+    // con storni diversi. Prima della v1.1 il DISTINCT le ricompattava (nessuna colonna veniva da fte);
+    // ora le colonne di storno le distinguono e lo sheet ha DUE righe per la stessa riga di staging.
+    [Test]
+    public async Task Storni_DueEliminateConStorniDiversi_IlDistinctNonLeRicompatta()
+    {
+        InsertGestioneFatture("ACCONTO", 10, stato: 3, azione: "ELIMINATA");
+        InsertFatturaEliminata(IdEliminata1, "ACCONTO", 10);
+        InsertRiga(RigheEliminate, IdEliminata1, 1, "ACC STORN 50% ANT.NA", 60.00);
+        InsertFatturaEliminata(IdEliminata2, "ACCONTO", 10);
+        InsertRiga(RigheEliminate, IdEliminata2, 1, "ACC STORN 50% ANT.NA", 65.00);
+
+        var righe = (await Report()).Where(x => x.TipologiaFattura == "ACCONTO" && x.Mese == 10).ToList();
+        Assert.That(righe.Select(x => x.StornoAnticipoAnalogico), Is.EquivalentTo(new decimal?[] { 60.00m, 65.00m }));
+    }
+
+    // Stesse due eliminate ma con storni UGUALI: il DISTINCT le ricompatta ancora, una sola riga.
+    [Test]
+    public async Task Storni_DueEliminateConStorniUguali_UnaSolaRiga()
+    {
+        InsertGestioneFatture("ACCONTO", 10, stato: 3, azione: "ELIMINATA");
+        InsertFatturaEliminata(IdEliminata1, "ACCONTO", 10);
+        InsertRiga(RigheEliminate, IdEliminata1, 1, "ACC STORN 50% ANT.NA", 60.00);
+        InsertFatturaEliminata(IdEliminata2, "ACCONTO", 10);
+        InsertRiga(RigheEliminate, IdEliminata2, 1, "ACC STORN 50% ANT.NA", 60.00);
+
+        var righe = (await Report()).Where(x => x.TipologiaFattura == "ACCONTO" && x.Mese == 10).ToList();
+        Assert.That(righe, Has.Count.EqualTo(1));
+    }
+
+    // Le righe di storno di ALTRE fatture non entrano: l'aggancio e' per IdFattura, non per periodo.
+    [Test]
+    public async Task Storni_RigheDiUnAltraFattura_NonEntrano()
+    {
+        InsertGestioneFatture("PRIMO SALDO", 7, stato: 0, azione: "POSTICIPATA");
+        InsertFattura("PRIMO SALDO", 7, progressivo: 2099000007L, totaleFattura: 700.00, tipoDoc: "TD01");
+        InsertFattura("SECONDO SALDO", 7, progressivo: 2099000077L, totaleFattura: 70.00, tipoDoc: "TD01"); // non in staging
+        InsertRiga(RigheAttive, IdFattura(2099000077L), 1, "STORNO ANTICIPO NA", 500.00);
+
+        var r = Riga(await Report(), "PRIMO SALDO", 7);
+        Assert.That(r, Is.Not.Null);
+        Assert.That(r!.StornoAnticipoAnalogico, Is.Null);
+    }
+
     // ---------------------------------------------------------------------------------------------
     // seed / cleanup
     // ---------------------------------------------------------------------------------------------
+    private const string RigheAttive = "pfd.FattureRighe";
+    private const string RigheEliminate = "pfd.FattureRighe_Eliminate";
+    // pfd.FattureTestata_Eliminate non ha IDENTITY: id espliciti, riservati a questa fixture.
+    private const long IdEliminata1 = 2099900001L;
+    private const long IdEliminata2 = 2099900002L;
+
+    private long IdFattura(long progressivo)
+    {
+        using var conn = new SqlConnection(Conn); conn.Open();
+        using var cmd = new SqlCommand("SELECT IdFattura FROM pfd.FattureTestata WHERE FkIdEnte=@e AND AnnoRiferimento=@a AND Progressivo=@p", conn);
+        cmd.Parameters.AddWithValue("@e", Ente); cmd.Parameters.AddWithValue("@a", Anno); cmd.Parameters.AddWithValue("@p", progressivo);
+        return Convert.ToInt64(cmd.ExecuteScalar() ?? throw new InvalidOperationException($"Fattura {progressivo} non seminata."));
+    }
+
+    // 'tabella' e' una delle due costanti qui sopra, mai un input.
+    private void InsertRiga(string tabella, long idFattura, int linea, string codiceMateriale, double imponibile) => ExecStrict($@"
+        INSERT INTO {tabella}
+            (FkIdFattura, NumeroLinea, Testo, CodiceMateriale, Quantita, PrezzoUnitario, Imponibile, RigaBollo, PeriodoRiferimento)
+        VALUES (@id, @l, 'itest-storni', @c, 1, @i, @i, 0, '01/2099')",
+        ("@id", idFattura), ("@l", linea), ("@c", codiceMateriale), ("@i", imponibile));
+
+    private void InsertFatturaEliminata(long idFattura, string tipologia, int mese) => ExecStrict(@"
+        INSERT INTO pfd.FattureTestata_Eliminate
+            (IdFattura, FkProdotto, FkIdTipoDocumento, FkTipologiaFattura, FkIdEnte, DataFattura, IdentificativoFattura,
+             TotaleFattura, Divisa, MetodoPagamento, AnnoRiferimento, MeseRiferimento, Progressivo, FatturaInviata)
+        VALUES (@id, 'prod-pn', 'TD01', @t, @e, '2099-01-01', CONCAT('IT-', @id), 1, 'EUR', 'MP5', @a, @m, @id, 0)",
+        ("@id", idFattura), ("@t", tipologia), ("@e", Ente), ("@a", Anno), ("@m", mese));
+
+    // Come Exec ma senza inghiottire l'errore: una semina di storni fallita deve far fallire il test,
+    // non farlo passare per caso su colonne NULL.
+    private void ExecStrict(string sql, params (string, object)[] ps)
+    {
+        using var conn = new SqlConnection(Conn); conn.Open();
+        using var cmd = new SqlCommand(sql, conn);
+        foreach (var p in ps) cmd.Parameters.AddWithValue(p.Item1, p.Item2);
+        cmd.ExecuteNonQuery();
+    }
+
     private void SeminaScenari()
     {
         // A: POSTICIPATA senza fattura -> tutti NULL, Firmata 'Non Caricata'
@@ -455,6 +659,10 @@ public class GestioneFattureReportQueryIntegrationTests
     private void Pulisci()
     {
         Exec("DELETE FROM cfg.GestioneFatture WHERE FkIdEnte=@e AND Anno=@a", ("@e", Ente), ("@a", Anno));
+        // Righe prima delle testate: quelle attive si trovano solo passando dalla testata.
+        Exec("DELETE FROM pfd.FattureRighe WHERE FkIdFattura IN (SELECT IdFattura FROM pfd.FattureTestata WHERE FkIdEnte=@e AND AnnoRiferimento=@a)", ("@e", Ente), ("@a", Anno));
+        Exec("DELETE FROM pfd.FattureRighe_Eliminate WHERE FkIdFattura IN (@i1, @i2)", ("@i1", IdEliminata1), ("@i2", IdEliminata2));
+        Exec("DELETE FROM pfd.FattureTestata_Eliminate WHERE FkIdEnte=@e AND AnnoRiferimento=@a", ("@e", Ente), ("@a", Anno));
         Exec("DELETE FROM pfd.FattureTestata WHERE FkIdEnte=@e AND AnnoRiferimento=@a", ("@e", Ente), ("@a", Anno));
         Exec("DELETE FROM pfd.RelTestata WHERE internal_organization_id=@e AND [year]=@a", ("@e", Ente), ("@a", Anno));
     }

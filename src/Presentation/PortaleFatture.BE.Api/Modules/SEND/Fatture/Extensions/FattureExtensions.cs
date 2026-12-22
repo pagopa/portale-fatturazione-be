@@ -1,4 +1,4 @@
-﻿using System.Data;
+using System.Data;
 using System.IO.Compression;
 using System.Reflection;
 using System.Text.Json;
@@ -1201,10 +1201,10 @@ public static class FattureExtensions
 
     // PF-984: sheet "Non Fatturate {mese}" (posticipate + eliminate) per anticipo e acconto. Senza mese,
     // come nel report delle non inviate, il nome resta "Non Fatturate" come per i saldi.
-    private static void AddNonFatturate(this DataSet dataSet, IEnumerable<GestioneFattureReportExcelDto>? gestioneFatture, string month, bool conStorni = true)
+    private static void AddNonFatturate<T>(this DataSet dataSet, IEnumerable<T>? gestioneFatture, string month) where T : GestioneFattureReportBaseExcelDto
     {
         if (gestioneFatture is not null && gestioneFatture.Any())
-            dataSet.Tables.Add(gestioneFatture.NonFatturateTable($"Non Fatturate {month}".Trim(), conStorni));
+            dataSet.Tables.Add(gestioneFatture.NonFatturateTable($"Non Fatturate {month}".Trim()));
     }
 
     /// <summary>
@@ -1213,15 +1213,6 @@ public static class FattureExtensions
     /// fattura (long, non sommato), Anno e Mese, che non vanno sommati.
     /// </summary>
     internal const int NonFatturateStartToSum = 10;
-
-    /// <summary>Colonne di storno dello sheet "Non Fatturate", tolte nel report ANTICIPO.</summary>
-    internal static readonly string[] ColonneStorno =
-    [
-        nameof(GestioneFattureReportExcelDto.StornoAnticipoAnalogico),
-        nameof(GestioneFattureReportExcelDto.StornoAnticipoDigitale),
-        nameof(GestioneFattureReportExcelDto.StornoAccontoAnalogico),
-        nameof(GestioneFattureReportExcelDto.StornoAccontoDigitale),
-    ];
 
     /// <summary>PF-1029: prima colonna sommata nello sheet "Quadrature Reg Esecuzione": la stessa del download di
     /// quadratura (default 6 di <c>FillOneSheetWithTotalsRel</c>), così i due file hanno gli stessi totali.</summary>
@@ -1276,14 +1267,9 @@ public static class FattureExtensions
     /// <param name="nome">Nome del foglio, es. <c>Non Fatturate</c> o <c>Non Fatturate FEBBRAIO</c>.</param>
     /// <remarks>PF-1029: con la riga "Totali:" (formule SUBTOTAL), sommata dalla colonna
     /// <see cref="NonFatturateStartToSum"/> in poi, cioè dai totali notifiche e importi: Anno e Mese restano fuori.</remarks>
-    internal static DataTable NonFatturateTable(this IEnumerable<GestioneFattureReportExcelDto> gestioneFatture, string nome, bool conStorni = true)
+    internal static DataTable NonFatturateTable<T>(this IEnumerable<T> gestioneFatture, string nome) where T : GestioneFattureReportBaseExcelDto
     {
         var table = gestioneFatture.FillTableWithTotalsRel(NonFatturateStartToSum, nome);
-        // Nel report ANTICIPO gli storni non hanno senso (e' l'anticipo a essere stornato): via le colonne.
-        // Le colonne si chiamano come le proprieta' del DTO; la riga Totali resta allineata perche' e' per colonna.
-        if (!conStorni)
-            foreach (var colonna in ColonneStorno)
-                table.Columns.Remove(colonna);
         table.ExtendedProperties[ExcelExtensions.AutoFitProperty] = true;
         return table;
     }
@@ -1291,7 +1277,7 @@ public static class FattureExtensions
     // PF-753: dei sei gruppi restituiti da FattureCommessaExcelQuery restano nel report solo 0 (Com.),
     // 3 (Com. fatt.) e 4 (Com. non fatt.). Gli sheet "Com. stimate", "Com. stimate fatt." e
     // "Com. eliminate fatt." (gruppi 1, 2 e 5) non vengono più prodotti.
-    public static byte[] ReportFattureModuloCommessa(this List<IEnumerable<FattureCommessaExcelDto>> commesse, string month, IEnumerable<GestioneFattureReportExcelDto>? gestioneFatture = null)
+    public static byte[] ReportFattureModuloCommessa(this List<IEnumerable<FattureCommessaExcelDto>> commesse, string month, IEnumerable<GestioneFattureReportBaseExcelDto>? gestioneFatture = null)
     {
         DataSet? dataSet = new DataSet().AddLegenda(ReportLegende.Anticipo, month);
         for (var i = 0; i < commesse.Count; i++)
@@ -1303,7 +1289,8 @@ public static class FattureExtensions
             else if (i == 4)
                 dataSet.Tables.Add(commesse[i]!.FillTableWithTotalsRel(0, $"Com. non fatt. {month}"));
         }
-        dataSet.AddNonFatturate(gestioneFatture, month, conStorni: false);
+        // Report ANTICIPO: il parametro e' il DTO base, quindi lo sheet esce senza le colonne di storno.
+        dataSet.AddNonFatturate(gestioneFatture, month);
 
         using var memory = dataSet!.NormalizzaNomiSheet().ToExcel();
         return memory.ToArray();

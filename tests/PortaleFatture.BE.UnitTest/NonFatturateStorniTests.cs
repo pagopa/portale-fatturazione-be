@@ -85,6 +85,124 @@ public class NonFatturateStorniTests
         Assert.That(Headers(wb.Worksheet($"Non Fatturate {Mese}")), Is.SupersetOf(Intestazioni));
     }
 
+    // La forma del foglio la decide il DTO: il base (report ANTICIPO) non ha storni, il derivato ne aggiunge
+    // solo quattro. Se uno storno finisse nel base, comparirebbe anche nell'anticipo.
+    [Test]
+    public void Dto_IlBaseNonHaStorni_IlDerivatoAggiungeSoloQuelli()
+    {
+        var baseProps = typeof(GestioneFattureReportBaseExcelDto).GetProperties().Select(p => p.Name).ToList();
+        var soloDerivato = typeof(GestioneFattureReportExcelDto).GetProperties().Select(p => p.Name).Except(baseProps).ToList();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(baseProps, Has.None.StartsWith("Storno"));
+            Assert.That(soloDerivato, Is.EquivalentTo(new[]
+                { "StornoAnticipoAnalogico", "StornoAnticipoDigitale", "StornoAccontoAnalogico", "StornoAccontoDigitale" }));
+        });
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Adversarial
+    // ---------------------------------------------------------------------------------------------
+
+    [TestCase("0.01", "-0.01")]
+    [TestCase("-0.01", "-0.01")]
+    [TestCase("79228162514264337593543950335", "-79228162514264337593543950335")] // decimal.MaxValue: niente overflow
+    [TestCase("-79228162514264337593543950335", "-79228162514264337593543950335")]
+    public void MapExport_SegnoDegliStorni_Estremi(string valore, string atteso)
+    {
+        // StornoInNegativo e' internal: si prova da MapExport, su tutte e quattro le colonne.
+        var v = decimal.Parse(valore, System.Globalization.CultureInfo.InvariantCulture);
+        var x = new[] { new GestioneFattureReportDto { StornoAnticipoAnalogico = v, StornoAnticipoDigitale = v, StornoAccontoAnalogico = v, StornoAccontoDigitale = v } }
+            .MapExport().Single();
+
+        Assert.That(new[] { x.StornoAnticipoAnalogico, x.StornoAnticipoDigitale, x.StornoAccontoAnalogico, x.StornoAccontoDigitale },
+            Is.All.EqualTo(decimal.Parse(atteso, System.Globalization.CultureInfo.InvariantCulture)));
+    }
+
+    // Tutte le righe senza storni (NULL dalla vista: fattura senza righe %STORN%): le colonne restano,
+    // le celle sono vuote e la riga Totali non si rompe.
+    [Test]
+    public void Saldi_NonFatturate_StorniTuttiNull_ColonnePresenti_TotaleZero()
+    {
+        var riga = new GestioneFattureReportDto { TipologiaFattura = "PRIMO SALDO", Stato = "ELIMINATA", TotaleFatturaImponibile = 5m };
+        var bytes = new List<IEnumerable<FattureRelExcelDto>> { new List<FattureRelExcelDto>(), new List<FattureRelExcelDto>() }
+            .ReportFattureRel(null, [], new[] { riga }.MapExport(), Mese, "PRIMO SALDO");
+        using var wb = new XLWorkbook(new MemoryStream(bytes));
+        var ws = wb.Worksheet("Non Fatturate");
+        var headers = Headers(ws);
+        var col = headers.IndexOf("Storno Acconto Digitale") + 1;
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(headers, Is.SupersetOf(Intestazioni));
+            Assert.That(ws.Cell(2, col).IsEmpty(), Is.True, "NULL resta cella vuota, non 0.");
+            Assert.That(ws.LastRowUsed()!.Cell(col).CachedValue.GetNumber(), Is.EqualTo(0d));
+        });
+    }
+
+    // Togliere le colonne nel report ANTICIPO non deve spostare i totali: sotto "Totale Fattura Imponibile"
+    // deve restare la somma di quella colonna, non quella di uno storno rimosso.
+    [Test]
+    public void Anticipo_NonFatturate_TotaliRestanoAllineatiDopoLaRimozione()
+    {
+        static GestioneFattureReportDto R(decimal totale) => new()
+        {
+            TipologiaFattura = "ANTICIPO", Stato = "POSTICIPATA", TotaleFatturaImponibile = totale,
+            StornoAnticipoAnalogico = 1000m, StornoAnticipoDigitale = 2000m, StornoAccontoAnalogico = 3000m, StornoAccontoDigitale = 4000m
+        };
+        var bytes = new List<IEnumerable<FattureCommessaExcelDto>> { new List<FattureCommessaExcelDto> { new() { MeseValidita = 2 } } }
+            .ReportFattureModuloCommessa(Mese, new[] { R(7m), R(8m) }.MapExport());
+        using var wb = new XLWorkbook(new MemoryStream(bytes));
+        var ws = wb.Worksheet($"Non Fatturate {Mese}");
+        var headers = Headers(ws);
+        var totali = ws.LastRowUsed()!;
+        var col = headers.IndexOf("Totale Fattura Imponibile") + 1;
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(headers, Has.None.StartsWith("Storno"));
+            Assert.That(headers.Last(), Is.EqualTo("Tipo Contratto"), "Nessuna colonna orfana dopo l'ultima.");
+            Assert.That(totali.Cell(col).FormulaA1, Does.StartWith("SUBTOTAL(9,"));
+            Assert.That(totali.Cell(col).CachedValue.GetNumber(), Is.EqualTo(15d));
+            Assert.That(totali.LastCellUsed()!.Address.ColumnNumber, Is.LessThanOrEqualTo(headers.Count),
+                "Nessuna formula oltre l'ultima colonna.");
+        });
+    }
+
+    // Il report ANTICIPO non deve "sporcare" quelli generati dopo: la rimozione agisce sulla tabella, non sul DTO.
+    [Test]
+    public void Anticipo_PoiSaldo_IlSaldoHaAncoraGliStorni()
+    {
+        var righe = new[] { Riga() }.MapExport().ToList();
+        _ = new List<IEnumerable<FattureCommessaExcelDto>> { new List<FattureCommessaExcelDto> { new() { MeseValidita = 2 } } }
+            .ReportFattureModuloCommessa(Mese, righe);
+        var bytes = new List<IEnumerable<FattureRelExcelDto>> { new List<FattureRelExcelDto>(), new List<FattureRelExcelDto>() }
+            .ReportFattureRel(null, [], righe, Mese, "PRIMO SALDO");
+        using var wb = new XLWorkbook(new MemoryStream(bytes));
+
+        Assert.That(Headers(wb.Worksheet("Non Fatturate")), Is.SupersetOf(Intestazioni));
+    }
+
+    // Report delle non inviate: l'acconto passa da ReportFattureSospeseAcconto, l'anticipo dallo stesso
+    // ReportFattureModuloCommessa del report emesse (mese vuoto -> sheet "Non Fatturate").
+    [Test]
+    public void NonInviate_Acconto_HaGliStorni_Anticipo_No()
+    {
+        var acconto = new List<IEnumerable<FattureAccontoExcelDto>> { new List<FattureAccontoExcelDto> { new() { Mese = 2, TotaleFattura = 1m } } }
+            .ReportFattureSospeseAcconto("", new[] { Riga() }.MapExport());
+        var anticipo = new List<IEnumerable<FattureCommessaExcelDto>> { new List<FattureCommessaExcelDto> { new() { MeseValidita = 2 } } }
+            .ReportFattureModuloCommessa("", new[] { Riga() }.MapExport());
+        using var wbAcconto = new XLWorkbook(new MemoryStream(acconto));
+        using var wbAnticipo = new XLWorkbook(new MemoryStream(anticipo));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(Headers(wbAcconto.Worksheet("Non Fatturate")), Is.SupersetOf(Intestazioni));
+            Assert.That(Headers(wbAnticipo.Worksheet("Non Fatturate")), Has.None.StartsWith("Storno"));
+        });
+    }
+
     [Test]
     public void Anticipo_NonFatturate_SenzaColonneDiStorno()
     {

@@ -1,5 +1,8 @@
-/****** Oggetto: View [be].[vwGestioneFattureReport]    Data dello script 27/07/2026 12:40:10 ******/
+/****** Oggetto: View [be].[vwGestioneFattureReport]    Data dello script 21/12/2026 15:44:03 ******/
 -- Script autorevole estratto dal DB reale. CREATE OR ALTER per essere riapplicabile a caldo.
+-- 2026-12-21: v1.1 della vista reale: quattro colonne di storno per lo sheet "Non Fatturate"
+-- (CTE StorniFatture su pfd.FattureRighe e StorniFattureEliminate su pfd.FattureRighe_Eliminate),
+-- consumate da GestioneFattureQueryBuilder.SelectReport(). Unica differenza dal reale: CREATE OR ALTER.
 -- 2026-09-08: aggiunta [NoteJson] (v. commento in-linea); allineata alla vista reale.
 -- 2026-07-27: aggiunta la colonna [Stato] = gf.Azione (stringa POSTICIPATA/ELIMINATA...), consumata
 -- da GestioneFattureQueryBuilder.SelectReport() -> GestioneFattureReportDto per il foglio Excel del
@@ -16,65 +19,101 @@ GO
 
 /*
   Data creazione:        17/07/2026
-  Data ultima modifica:  17/07/2026
+  Data ultima modifica:  21/12/2026
   Descrizione:           Visualizza tutte le fatture posticipate
   Target utilizzo:       Report documenti emessi, sheet dedicato alla visualizzazione delle fatture posticipate
   Versione:              1.0
+  Versione:              1.1 - 21/12/2026 - Aggiunta degli STORNI all'interno del REPORT NON FATTURATE
 */
 
 CREATE OR ALTER view [be].[vwGestioneFattureReport] as
-select
-	DISTINCT
-	gf.FkIdEnte as [IdEnte],
-	e.description as [Ragione Sociale],
-	c.onboardingtokenid as [IdContratto],
-	gf.FkTipologiaFattura as [TipologiaFattura],
-	ft.Progressivo as [NumeroFattura],
-	ft.FkIdTipoDocumento as [TipoDocumento],
-	gf.Anno as Anno,
-	gf.Mese as Mese,
-	rt.TotaleNotificheAnalogiche as TotaleNotificheAnalogiche,
-	rt.TotaleNotificheDigitali as TotaleNotificheDigitali,
-	rt.TotaleNotificheAnalogiche + rt.TotaleNotificheDigitali as TotaleNotifiche,
-	rt.TotaleAnalogico as TotaleImponibileAnalogico,
-	rt.TotaleDigitale as TotaleImponibileDigitale,
-	rt.TotaleAnalogico + rt.TotaleDigitale as TotaleImponibile,
-	rt.TotaleAnalogicoIva as [TotaleIvatoAnalogico],
-	rt.TotaleDigitaleIva as [TotaleIvatoDigitale],
-	rt.TotaleAnalogicoIva + rt.TotaleDigitaleIva as [TotaleIvato],
+WITH StorniFatture AS (
+    SELECT
+        FkIdFattura,
+        SUM(CASE WHEN CodiceMateriale IN ('STORNO 50% ANT.NA', 'STORNO ANTICIPO NA', 'ACC STORN 50% ANT.NA')
+                 THEN ISNULL( Imponibile,0)  ELSE 0 END) AS StornoAnticipoAnalogico,
+        SUM(CASE WHEN CodiceMateriale IN ('STORNO 50% ANT.ND', 'STORNO ANTICIPO ND', 'ACC STORN 50% ANT.ND')
+                 THEN ISNULL( Imponibile,0)  ELSE 0 END) AS StornoAnticipoDigitale,
+        SUM(CASE WHEN CodiceMateriale IN ('STORNO 50% ACC.NA', 'STORNO ACCONTO NA')
+                 THEN ISNULL( Imponibile,0)  ELSE 0 END) AS StornoAccontoAnalogico,
+        SUM(CASE WHEN CodiceMateriale IN ('STORNO 50% ACC.ND', 'STORNO ACCONTO ND')
+                 THEN ISNULL( Imponibile,0)  ELSE 0 END) AS StornoAccontoDigitale
+    FROM pfd.FattureRighe
+    WHERE CodiceMateriale LIKE '%STORN%'
+    GROUP BY FkIdFattura
+),
+StorniFattureEliminate AS (
+    SELECT
+        FkIdFattura,
+        SUM(CASE WHEN CodiceMateriale IN ('STORNO 50% ANT.NA', 'STORNO ANTICIPO NA', 'ACC STORN 50% ANT.NA')
+                 THEN ISNULL( Imponibile,0)  ELSE 0 END) AS StornoAnticipoAnalogico,
+        SUM(CASE WHEN CodiceMateriale IN ('STORNO 50% ANT.ND', 'STORNO ANTICIPO ND', 'ACC STORN 50% ANT.ND')
+                 THEN ISNULL( Imponibile,0)  ELSE 0 END) AS StornoAnticipoDigitale,
+        SUM(CASE WHEN CodiceMateriale IN ('STORNO 50% ACC.NA', 'STORNO ACCONTO NA')
+                 THEN ISNULL( Imponibile,0)  ELSE 0 END) AS StornoAccontoAnalogico,
+        SUM(CASE WHEN CodiceMateriale IN ('STORNO 50% ACC.ND', 'STORNO ACCONTO ND')
+                 THEN ISNULL( Imponibile,0)  ELSE 0 END) AS StornoAccontoDigitale
+    FROM pfd.FattureRighe_Eliminate
+    WHERE CodiceMateriale LIKE '%STORN%'
+    GROUP BY FkIdFattura
+)
+SELECT DISTINCT
+    gf.FkIdEnte AS [IdEnte],
+    e.description AS [Ragione Sociale],
+    c.onboardingtokenid AS [IdContratto],
+    gf.FkTipologiaFattura AS [TipologiaFattura],
+    ft.Progressivo AS [NumeroFattura],
+    ft.FkIdTipoDocumento AS [TipoDocumento],
+    gf.Anno AS Anno,
+    gf.Mese AS Mese,
+    rt.TotaleNotificheAnalogiche AS TotaleNotificheAnalogiche,
+    rt.TotaleNotificheDigitali AS TotaleNotificheDigitali,
+    rt.TotaleNotificheAnalogiche + rt.TotaleNotificheDigitali AS TotaleNotifiche,
+    rt.TotaleAnalogico AS TotaleImponibileAnalogico,
+    rt.TotaleDigitale AS TotaleImponibileDigitale,
+    rt.TotaleAnalogico + rt.TotaleDigitale AS TotaleImponibile,
+    rt.TotaleAnalogicoIva AS [TotaleIvatoAnalogico],
+    rt.TotaleDigitaleIva AS [TotaleIvatoDigitale],
+    rt.TotaleAnalogicoIva + rt.TotaleDigitaleIva AS [TotaleIvato],
+    CASE
+        WHEN rt.Caricata = 1 THEN 'Firmata'
+        ELSE 'Non Caricata'
+    END AS Firmata,
+    ft.TotaleFattura AS [TotaleFatturaImponibile],
+    tc.Descrizione AS TipoContratto,
+    gf.Azione AS Stato,
+    -- NoteJson = storico note dell'azione di staging (cfg.GestioneFatture.Note).
+    -- Il CAST NON e' cosmetico: Note e' del tipo nativo 'json', che non e' comparabile e in un
+    -- SELECT DISTINCT come questo fa fallire la vista con l'errore 421. Il JSON grezzo arriva
+    -- fino a GestioneFattureReportDto.NoteJson; l'appiattimento e' in FattureExtensions.FlattenNote.
+    CAST(gf.[Note] AS nvarchar(max)) AS [NoteJson],
+    -- Storni: prima dalla fattura attiva, altrimenti da quella eliminata
+    CASE WHEN st.FkIdFattura IS NULL THEN ste.StornoAnticipoAnalogico ELSE st.StornoAnticipoAnalogico end AS StornoAnticipoAnalogico,
+    CASE WHEN st.FkIdFattura IS NULL THEN ste.StornoAnticipoDigitale ELSE st.StornoAnticipoDigitale end AS StornoAnticipoDigitale,
+    CASE WHEN st.FkIdFattura IS NULL THEN ste.StornoAccontoAnalogico ELSE st.StornoAccontoAnalogico end AS StornoAccontoAnalogico,
+    CASE WHEN st.FkIdFattura IS NULL THEN ste.StornoAccontoDigitale ELSE st.StornoAccontoDigitale end AS StornoAccontoDigitale
 
-	CASE
-		WHEN rt.Caricata = 1 THEN 'Firmata'
-		ELSE 'Non Caricata'
-	END as Firmata,
-	ft.TotaleFattura as [TotaleFatturaImponibile],
-	tc.Descrizione as TipoContratto,
-	gf.Azione as Stato,
-	-- 2026-09-08: NoteJson = storico note dell'azione di staging (cfg.GestioneFatture.Note).
-	-- Il CAST NON e' cosmetico: Note e' del tipo nativo 'json', che non e' comparabile e in un
-	-- SELECT DISTINCT come questo fa fallire la vista con l'errore 421. Il JSON grezzo arriva
-	-- fino a GestioneFattureReportDto.NoteJson; l'appiattimento e' in FattureExtensions.FlattenNote.
-	CAST(gf.[Note] AS nvarchar(max)) AS [NoteJson]
-
-from cfg.GestioneFatture gf
-	INNER JOIN pfd.enti e ON e.InternalIstitutionId = gf.FkIdEnte
-	INNER JOIN pfd.Contratti c ON e.InternalIstitutionId = c.internalistitutionid
-	INNER JOIN pfw.TipoContratto tc ON c.FkIdTipoContratto = tc.IdTipoContratto
-	LEFT JOIN pfd.RelTestata rt ON
-		gf.Anno = rt.[year]
-		AND gf.Mese = rt.[month]
-		AND gf.FkIdEnte = rt.internal_organization_id
-		AND gf.FkTipologiaFattura = rt.TipologiaFattura
-	LEFT JOIN pfd.FattureTestata ft ON
-		gf.FkIdEnte = ft.FkIdEnte
-		AND gf.Anno = ft.AnnoRiferimento
-		AND gf.Mese = ft.MeseRiferimento
-		AND gf.FkTipologiaFattura = ft.FkTipologiaFattura
-	LEFT JOIN pfd.FattureTestata_Eliminate fte ON
-		gf.FkIdEnte = fte.FkIdEnte
-		AND gf.Anno = fte.AnnoRiferimento
-		AND gf.Mese = fte.MeseRiferimento
-		AND gf.FkTipologiaFattura = fte.FkTipologiaFattura
-where Stato IN (0,3) -- Seleziona solo fatture Posticipate oppure Eliminate
+FROM cfg.GestioneFatture gf
+    INNER JOIN pfd.enti e ON e.InternalIstitutionId = gf.FkIdEnte
+    INNER JOIN pfd.Contratti c ON e.InternalIstitutionId = c.internalistitutionid
+    INNER JOIN pfw.TipoContratto tc ON c.FkIdTipoContratto = tc.IdTipoContratto
+    LEFT JOIN pfd.RelTestata rt ON
+        gf.Anno = rt.[year]
+        AND gf.Mese = rt.[month]
+        AND gf.FkIdEnte = rt.internal_organization_id
+        AND gf.FkTipologiaFattura = rt.TipologiaFattura
+    LEFT JOIN pfd.FattureTestata ft ON
+        gf.FkIdEnte = ft.FkIdEnte
+        AND gf.Anno = ft.AnnoRiferimento
+        AND gf.Mese = ft.MeseRiferimento
+        AND gf.FkTipologiaFattura = ft.FkTipologiaFattura
+    LEFT JOIN pfd.FattureTestata_Eliminate fte ON
+        gf.FkIdEnte = fte.FkIdEnte
+        AND gf.Anno = fte.AnnoRiferimento
+        AND gf.Mese = fte.MeseRiferimento
+        AND gf.FkTipologiaFattura = fte.FkTipologiaFattura
+    LEFT JOIN StorniFatture st ON st.FkIdFattura = ft.IdFattura
+    LEFT JOIN StorniFattureEliminate ste ON ste.FkIdFattura = fte.IdFattura
+WHERE Stato IN (0, 3) -- Seleziona solo fatture Posticipate oppure Eliminate
 --order by Anno desc, mese desc
 GO
